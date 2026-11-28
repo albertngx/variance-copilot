@@ -12,6 +12,7 @@ from variance_copilot.finance.periods import (
     PeriodView,
     RangeSelection,
     ViewSelection,
+    last_closed_period,
     period_warnings,
     resolve_periods,
 )
@@ -134,3 +135,19 @@ def test_open_or_closing_period_warns(
     warnings = period_warnings(periods, companies, STATUSES)
 
     assert warnings == ([WarningCode.OPEN_PERIOD] if warns else [])
+
+
+def test_last_closed_period_is_the_latest_closed_in_every_company() -> None:
+    assert last_closed_period(STATUSES) == Period(2026, 8)
+    assert last_closed_period(s for s in STATUSES if s.company_code == "ES10") == Period(2026, 9)
+
+
+def test_special_periods_do_not_count_as_the_last_closed() -> None:
+    statuses = [_status("ES10", 9, PeriodState.CLOSED), _status("ES10", 13, PeriodState.CLOSED)]
+
+    assert last_closed_period(statuses) == Period(2026, 9)
+
+
+def test_no_last_closed_period_when_a_company_has_none() -> None:
+    assert last_closed_period([]) is None
+    assert last_closed_period([*STATUSES, _status("DE10", 1, PeriodState.OPEN)]) is None

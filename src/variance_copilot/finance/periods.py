@@ -129,6 +129,19 @@ class PeriodStatus:
     closed_at: datetime | None
 
 
+def last_closed_period(statuses: Iterable[PeriodStatus]) -> Period | None:
+    """The latest regular period closed for every company code in the statuses."""
+    latest: dict[str, Period | None] = {}
+    for status in statuses:
+        current = latest.setdefault(status.company_code, None)
+        closed = status.state is PeriodState.CLOSED and not status.period.is_special
+        if closed and (current is None or status.period > current):
+            latest[status.company_code] = status.period
+    if not latest or None in latest.values():
+        return None
+    return min(p for p in latest.values() if p is not None)
+
+
 def period_warnings(
     periods: Iterable[Period], company_codes: Iterable[str], statuses: Iterable[PeriodStatus]
 ) -> list[WarningCode]:

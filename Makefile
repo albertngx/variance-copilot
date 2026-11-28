@@ -6,7 +6,7 @@ PROFILE ?= dev
 SEED ?= 20261010
 MODE ?= replay
 
-.PHONY: help up down lint format test test-unit test-live snapshots coverage-gate migrate seed corpus eval
+.PHONY: help up down lint format test test-unit test-live record snapshots coverage-gate migrate seed corpus eval
 
 help: ## List targets
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*## "}; {printf "  %-14s %s\n", $$1, $$2}'
@@ -35,6 +35,9 @@ test-unit: ## Unit, property and contract tests only (no Docker)
 
 test-live: ## Live model smoke tests (costs a fraction of a cent; needs AWS credentials)
 	VC_LIVE_TESTS=1 $(UV) run pytest -m live
+
+record: ## Re-record the thin-slice cassettes with the live model (needs AWS credentials)
+	$(UV) run pytest tests/integration/test_thin_slice.py --record-cassettes
 
 snapshots: ## Rewrite contract snapshots (tests/contract) after reviewing the change
 	$(UV) run pytest tests/contract --update-snapshots

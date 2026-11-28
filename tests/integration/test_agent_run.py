@@ -1,8 +1,8 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Callable, Iterator
-from contextlib import AbstractContextManager, contextmanager
+from collections.abc import Callable
+from contextlib import AbstractContextManager
 from decimal import Decimal
 from typing import Any
 
@@ -14,6 +14,8 @@ from variance_copilot.agent.loop import Agent, DataInfo
 from variance_copilot.agent.providers.base import Completion, Message, ToolCall, ToolSpec, Usage
 from variance_copilot.agent.runs import PostgresRunStore
 from variance_copilot.config import ModelPrice, Role
+from variance_copilot.finance.periods import Period
+from variance_copilot.finance.reference import ReportingCalendar
 from variance_copilot.mcp.client import open_tool_client
 from variance_copilot.tools.context import Principal
 from variance_copilot.tools.session import ToolSession
@@ -27,19 +29,6 @@ COMPARE = {
     "comparison": "BUD26",
 }
 USAGE = Usage(input_tokens=1000, output_tokens=100)
-
-
-def app_savepoints(conn: Connection) -> Callable[[], AbstractContextManager[Connection]]:
-    """``app.run`` writes as vc_app inside the seeded test transaction."""
-
-    @contextmanager
-    def transaction() -> Iterator[Connection]:
-        with conn.begin_nested():
-            conn.execute(text("SET LOCAL ROLE vc_app"))
-            yield conn
-            conn.execute(text("RESET ROLE"))
-
-    return transaction
 
 
 class CompareThenAnswer:
@@ -83,16 +72,19 @@ def _answer(fact_id: str) -> str:
 
 
 async def test_a_question_runs_through_mcp_and_records_the_run(
-    ci_ledger: Connection, tool_session: Callable[[Connection, Principal], ToolSession]
+    ci_ledger: Connection,
+    tool_session: Callable[[Connection, Principal], ToolSession],
+    app_transactions: Callable[[Connection], Callable[[], AbstractContextManager[Connection]]],
 ) -> None:
     session = tool_session(ci_ledger, ANALYST_US)
     agent = Agent(
         provider=CompareThenAnswer(),
         model_id="test-model",
         price=ModelPrice(input_per_mtok=Decimal("1"), output_per_mtok=Decimal("5")),
-        store=PostgresRunStore(app_savepoints(ci_ledger)),
+        store=PostgresRunStore(app_transactions(ci_ledger)),
         events=MemoryEvents(),
         data=DataInfo("test", "2026-10-09"),
+        calendar=ReportingCalendar(Period(2026, 9), "BUD26", "FC226"),
     )
 
     async with open_tool_client(session) as client:

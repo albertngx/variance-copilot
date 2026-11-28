@@ -1,8 +1,8 @@
 {
   "question": {
     "id": "question",
-    "sha256": "aba2068ee1d71455c4fc557230f121526ce4720b2e492fd72aafff274205d576",
-    "version": 1
+    "sha256": "728552c16588f02282daa48e6d424e919a9f40690312da1c600c596e79606a35",
+    "version": 2
   },
   "repair": {
     "id": "repair",

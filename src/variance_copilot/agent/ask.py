@@ -25,6 +25,7 @@ from variance_copilot.config import (
 )
 from variance_copilot.db.engine import get_engine
 from variance_copilot.db.session import app_transaction, tool_transaction
+from variance_copilot.finance.reference import ReportingCalendar, load_reporting_calendar
 from variance_copilot.generator.seed import DEFAULT_OUTPUT
 from variance_copilot.mcp.client import open_tool_client
 from variance_copilot.tools.catalog import DATA_TOOLS
@@ -58,6 +59,13 @@ def dev_principal(user: str, engine: Engine) -> Principal:
     return principal
 
 
+def reporting_calendar(principal: Principal, engine: Engine) -> ReportingCalendar:
+    """Last closed period and plan versions, read under the principal's row-level scope."""
+    codes = sorted(principal.company_scope)
+    with tool_transaction(engine, codes) as conn:
+        return load_reporting_calendar(conn, codes)
+
+
 async def ask_as_dev_user(question: str, user: str, settings: Settings | None = None) -> RunResult:
     """Run one question through the agent loop with an in-memory MCP session."""
     settings = settings or get_settings()
@@ -74,6 +82,7 @@ async def ask_as_dev_user(question: str, user: str, settings: Settings | None = 
         store=PostgresRunStore(lambda: app_transaction(engine)),
         events=MemoryEvents(),
         data=read_data_info(),
+        calendar=reporting_calendar(principal, engine),
         limits=Limits.from_settings(settings),
     )
     run_id = uuid4()

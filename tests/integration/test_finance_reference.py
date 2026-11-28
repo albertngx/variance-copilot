@@ -15,9 +15,11 @@ from variance_copilot.finance.periods import (
     resolve_periods,
 )
 from variance_copilot.finance.reference import (
+    ReportingCalendar,
     load_fx_rates,
     load_period_statuses,
     load_plan_versions,
+    load_reporting_calendar,
 )
 from variance_copilot.finance.translation import LocalAmount, fx_split
 from variance_copilot.finance.versions import resolve_version
@@ -65,6 +67,13 @@ def test_latest_forecast_is_fc226(tool_reader: TransactionFactory) -> None:
 
     assert resolved.plan_category == "FC226"
     assert resolved.rate_type == "F226"
+
+
+def test_reporting_calendar_on_the_ci_profile(tool_reader: TransactionFactory) -> None:
+    with tool_reader(["US10"]) as conn:
+        calendar = load_reporting_calendar(conn, ["US10"])
+
+    assert calendar == ReportingCalendar(Period(2026, 9), "BUD26", "FC226")
 
 
 def test_open_period_warning_from_period_status(tool_reader: TransactionFactory) -> None:

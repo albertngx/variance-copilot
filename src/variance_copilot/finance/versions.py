@@ -60,6 +60,14 @@ def latest_forecast(fiscal_year: int, versions: Iterable[PlanVersion]) -> PlanVe
     return max(forecasts, key=lambda v: (v.actuals_through_period, v.approved_at))
 
 
+def budget_version(fiscal_year: int, versions: Iterable[PlanVersion]) -> PlanVersion:
+    """The year's budget; the most recently approved if there are several."""
+    budgets = [v for v in versions if v.kind is PlanKind.BUDGET and v.fiscal_year == fiscal_year]
+    if not budgets:
+        raise FinanceError(ErrorCode.UNKNOWN_VERSION, f"no approved budget for {fiscal_year}")
+    return max(budgets, key=lambda v: v.approved_at)
+
+
 def _single_year(periods: Sequence[Period]) -> int:
     years = {p.fiscal_year for p in periods}
     if len(years) != 1:
