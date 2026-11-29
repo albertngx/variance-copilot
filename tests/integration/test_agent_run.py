@@ -9,10 +9,11 @@ from typing import Any
 import pytest
 from sqlalchemy import Connection, text
 
-from variance_copilot.agent.events import MemoryEvents
 from variance_copilot.agent.loop import Agent, DataInfo
 from variance_copilot.agent.providers.base import Completion, Message, ToolCall, ToolSpec, Usage
 from variance_copilot.agent.runs import PostgresRunStore
+from variance_copilot.audit.verify import verify_chain
+from variance_copilot.audit.writer import AuditWriter, RunAudit
 from variance_copilot.config import ModelPrice, Role
 from variance_copilot.finance.periods import Period
 from variance_copilot.finance.reference import ReportingCalendar
@@ -77,12 +78,13 @@ async def test_a_question_runs_through_mcp_and_records_the_run(
     app_transactions: Callable[[Connection], Callable[[], AbstractContextManager[Connection]]],
 ) -> None:
     session = tool_session(ci_ledger, ANALYST_US)
+    audit = RunAudit(AuditWriter(app_transactions(ci_ledger)), session.run_id, "analyst_us")
     agent = Agent(
         provider=CompareThenAnswer(),
         model_id="test-model",
         price=ModelPrice(input_per_mtok=Decimal("1"), output_per_mtok=Decimal("5")),
         store=PostgresRunStore(app_transactions(ci_ledger)),
-        events=MemoryEvents(),
+        events=audit,
         data=DataInfo("test", "2026-10-09"),
         calendar=ReportingCalendar(Period(2026, 9), "BUD26", "FC226"),
     )
@@ -121,3 +123,27 @@ async def test_a_question_runs_through_mcp_and_records_the_run(
         "markdown": result.markdown,
         "finished": True,
     }
+    events = ci_ledger.execute(
+        text("SELECT seq, event_type, actor FROM audit.event WHERE run_id = :r ORDER BY seq"),
+        {"r": session.run_id},
+    ).all()
+    assert [(e.seq, e.event_type) for e in events] == list(
+        enumerate(
+            [
+                "RUN_STARTED",
+                "LLM_CALL",
+                "TOOL_CALL",
+                "FACTS_REGISTERED",
+                "LLM_CALL",
+                "VALIDATION",
+                "RUN_COMPLETED",
+            ],
+            start=1,
+        )
+    )
+    assert {e.actor for e in events} == {"analyst_us"}
+    stored = ci_ledger.execute(
+        text("SELECT count(*) FROM audit.fact WHERE run_id = :r"), {"r": session.run_id}
+    ).scalar_one()
+    assert stored == len(session.ledger) > 0
+    assert verify_chain(ci_ledger).intact

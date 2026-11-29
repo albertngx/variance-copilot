@@ -14,6 +14,7 @@ dependencies = [
     "pydantic>=2.9",
     "pydantic-settings>=2.6",
     "pyyaml>=6.0",
+    "rfc8785>=0.1.4",
     "sqlalchemy>=2.0.36",
     "typer>=0.15",
 ]
@@ -118,8 +119,8 @@ skip_covered = true
 exclude_also = ["if TYPE_CHECKING:", "raise NotImplementedError", "\\.\\.\\."]
 
 # Thresholds checked by scripts/coverage_gate.py (SPEC §20).
-# Report-only until M2; set enforce = true when E2 starts.
+# Enforced since E2 (SPEC §20).
 [tool.variance-copilot.coverage]
-enforce = false
+enforce = true
 overall = 85
 packages = { finance = 95, guardrails = 95 }

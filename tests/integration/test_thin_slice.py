@@ -11,7 +11,6 @@ import pytest
 import yaml
 from sqlalchemy import Connection, text
 
-from variance_copilot.agent.events import MemoryEvents
 from variance_copilot.agent.loop import Agent, DataInfo, RunResult
 from variance_copilot.agent.providers.base import LLMProvider
 from variance_copilot.agent.providers.bedrock import BedrockProvider
@@ -21,6 +20,8 @@ from variance_copilot.agent.providers.replay import (
     ReplayProvider,
 )
 from variance_copilot.agent.runs import PostgresRunStore, model_price
+from variance_copilot.audit.verify import verify_chain
+from variance_copilot.audit.writer import AuditWriter, RunAudit
 from variance_copilot.config import get_settings, load_dev_users, load_model_prices
 from variance_copilot.finance.reference import load_reporting_calendar
 from variance_copilot.mcp.client import open_tool_client
@@ -54,10 +55,10 @@ def persona(conn: Connection, user: str) -> Principal:
 
 async def answer(
     case: dict[str, Any],
-    conn: Connection,
     readers: TransactionFactory,
     session: ToolSession,
     store: PostgresRunStore,
+    audit: RunAudit,
     provider: LLMProvider,
 ) -> RunResult:
     principal = session.principal
@@ -69,7 +70,7 @@ async def answer(
         model_id=RECORDED_MODEL,
         price=model_price(load_model_prices(), RECORDED_MODEL),
         store=store,
-        events=MemoryEvents(),
+        events=audit,
         data=DataInfo(f"ci-{case['id']}", case["as_of"]),
         calendar=calendar,
     )
@@ -90,13 +91,14 @@ async def test_golden_case_is_answered_with_resolved_placeholders(
 ) -> None:
     record = bool(request.config.getoption("--record-cassettes"))
     session = tool_session(ci_ledger, persona(ci_ledger, case["persona"]))
+    audit = RunAudit(AuditWriter(app_transactions(ci_ledger)), session.run_id, case["persona"])
 
     result = await answer(
         case,
-        ci_ledger,
         reader_transactions(ci_ledger),
         session,
         PostgresRunStore(app_transactions(ci_ledger)),
+        audit,
         provider_for(case["id"], record),
     )
 
@@ -107,3 +109,8 @@ async def test_golden_case_is_answered_with_resolved_placeholders(
     expected = case["expected"]["scope"]
     assert sorted(result.answer.scope.company_codes) == expected["company_codes"]
     assert result.answer.scope.comparison == expected["comparison"]
+    stored = ci_ledger.execute(
+        text("SELECT count(*) FROM audit.fact WHERE run_id = :r"), {"r": session.run_id}
+    ).scalar_one()
+    assert stored == len(session.ledger)
+    assert verify_chain(ci_ledger).intact

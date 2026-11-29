@@ -2,16 +2,19 @@ from __future__ import annotations
 
 import json
 import re
+from contextlib import nullcontext
 from decimal import Decimal
 from uuid import UUID
 
 import pytest
+from sqlalchemy import create_engine
 from typer.testing import CliRunner
 
 from variance_copilot import __version__
 from variance_copilot.agent import ask as ask_module
 from variance_copilot.agent.loop import RunResult
 from variance_copilot.agent.providers.base import Usage
+from variance_copilot.audit.verify import ChainBreak, ChainReport
 from variance_copilot.cli import app
 from variance_copilot.config import ConfigError
 
@@ -58,7 +61,6 @@ def test_version() -> None:
         (["anomalies", "--scope", "ES10", "--period", "2026-06"], "M6"),
         (["eval", "run", "--mode", "replay"], "M7"),
         (["eval", "report", "run-1"], "M7"),
-        (["audit", "verify"], "M5"),
         (["auth", "dev-token", "--user", "analyst_us"], "M6"),
     ],
 )
@@ -144,3 +146,40 @@ def test_ask_reports_configuration_errors(monkeypatch: pytest.MonkeyPatch) -> No
 
     assert result.exit_code == 1
     assert "unknown development user 'bob'" in result.output
+
+
+# --- vc audit verify -------------------------------------------------------
+
+
+def _verify_reports(monkeypatch: pytest.MonkeyPatch, report: ChainReport) -> None:
+    monkeypatch.setattr("variance_copilot.cli._engine", lambda: create_engine("sqlite://"))
+    monkeypatch.setattr(
+        "variance_copilot.db.session.auditor_transaction", lambda engine: nullcontext(None)
+    )
+    monkeypatch.setattr(
+        "variance_copilot.audit.verify.verify_chain", lambda conn, first, last: report
+    )
+
+
+def test_audit_verify_reports_the_first_break_and_fails(monkeypatch: pytest.MonkeyPatch) -> None:
+    broken = ChainBreak(42, "row_hash does not match the event's content")
+    _verify_reports(
+        monkeypatch, ChainReport(events=41, first_event=1, last_event=41, broken=broken)
+    )
+
+    result = runner.invoke(app, ["audit", "verify", "--from", "1"])
+
+    assert result.exit_code == 1
+    assert (
+        "audit chain broken at event 42: row_hash does not match the event's content "
+        "(41 events verified before it)"
+    ) in result.output
+
+
+def test_audit_verify_says_when_the_range_is_empty(monkeypatch: pytest.MonkeyPatch) -> None:
+    _verify_reports(monkeypatch, ChainReport())
+
+    result = runner.invoke(app, ["audit", "verify", "--from", "900", "--to", "901"])
+
+    assert result.exit_code == 0
+    assert result.output == "no audit events in the range\n"

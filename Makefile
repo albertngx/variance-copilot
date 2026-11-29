@@ -46,7 +46,7 @@ migrate: ## Apply database migrations (VC_DATABASE_URL)
 	$(UV) run vc db migrate
 
 seed: ## Generate and load synthetic data (PROFILE, SEED)
-	@echo "not implemented (M1)" >&2; exit 1
+	$(UV) run vc seed --profile $(PROFILE) --seed $(SEED)
 
 corpus: ## Render memos and ingest the corpus
 	@echo "not implemented (M4)" >&2; exit 1

@@ -30,6 +30,14 @@ from variance_copilot.agent.providers.base import (
     Usage,
 )
 from variance_copilot.agent.runs import RunEnd, RunStart
+from variance_copilot.audit.events import (
+    FactsRegistered,
+    PromptRef,
+    RegisteredFact,
+    RunFailed,
+    RunStarted,
+    ToolCalled,
+)
 from variance_copilot.config import ModelPrice, Role
 from variance_copilot.finance.periods import Period
 from variance_copilot.finance.reference import ReportingCalendar
@@ -310,7 +318,7 @@ async def test_a_repeated_call_is_answered_from_the_cache() -> None:
     assert result.tool_calls == 1
     first, second = run.tool_messages()
     assert first.content == second.content
-    cached = [e.payload["cached"] for e in run.events.events if e.event_type == "TOOL_CALL"]
+    cached = [e.payload.cached for e in run.events.events if isinstance(e.payload, ToolCalled)]
     assert cached == [False, True]
 
 
@@ -454,12 +462,30 @@ async def test_events_follow_the_run_in_order() -> None:
         "VALIDATION",
         "RUN_COMPLETED",
     ]
-    started = run.events.events[0].payload
+    started, registered = run.events.events[0].payload, run.events.events[3]
+    assert isinstance(started, RunStarted)
+    assert isinstance(registered.payload, FactsRegistered)
     prompts = Prompts.load()
-    assert started["prompts"]["qa"] == {"version": 2, "sha256": prompts.system.render().sha256}
-    assert set(started["prompts"]) == {"qa", "question"}
-    assert started["data_version"] == "data-v1"
-    assert run.events.events[3].payload["facts"] == {"F1-1": "-41200000"}
+    assert started.prompts["qa"] == PromptRef(version=2, sha256=prompts.system.render().sha256)
+    assert set(started.prompts) == {"qa", "question"}
+    assert started.data_version == "data-v1"
+    assert registered.payload.facts == [
+        RegisteredFact(fact_id="F1-1", kind="AMOUNT", value="-41200000", unit="USD")
+    ]
+    assert registered.facts == (run.tools.ledger.get("F1-1"),)
+
+
+async def test_a_failed_run_records_its_error_in_the_last_event() -> None:
+    def fail(_messages: list[Message]) -> Completion:
+        raise ProviderError("Bedrock call failed: ThrottlingException")
+
+    run = harness(fail)
+
+    await run.ask()
+
+    ended = run.events.events[-1].payload
+    assert isinstance(ended, RunFailed)
+    assert (ended.status, ended.error) == ("FAILED", "Bedrock call failed: ThrottlingException")
 
 
 async def test_an_unexpected_error_still_closes_the_run_record() -> None:

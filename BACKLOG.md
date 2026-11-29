@@ -3,9 +3,9 @@
 | | |
 | --- | --- |
 | **Source** | [SPEC.md](SPEC.md) v1.1 (section references are `§n`) |
-| **Decisions** | [ADR-009](docs/adr/0009-mcp-tool-layer.md) MCP tool layer; [ADR-011](docs/adr/0011-reject-identity-in-tool-arguments.md) identity fields in tool arguments rejected; [ADR-012](docs/adr/0012-bedrock-haiku-default-model.md) Bedrock with Claude Haiku 5.5 |
+| **Decisions** | [ADR-009](docs/adr/0009-mcp-tool-layer.md) MCP tool layer; [ADR-011](docs/adr/0011-reject-identity-in-tool-arguments.md) identity fields in tool arguments rejected; [ADR-012](docs/adr/0012-bedrock-haiku-default-model.md) Bedrock with Claude Haiku 5.5; [ADR-014](docs/adr/0014-audit-hash-fields.md) audit hash fields |
 | **Structure** | One epic per milestone (§28.1); tasks are `M<epic>-<nn>` |
-| **Last updated** | 2026-11-29 (M3-10) |
+| **Last updated** | 2026-11-29 (M3-10; M5-01, M5-02, ADR-014) |
 
 ## How to read this
 
@@ -350,7 +350,7 @@ M0-01..06 → M1-01..06 → M1-07..10 → M1-11..15 (ci profile) → M1-17
 - **Acceptance criteria**
   - [x] Fact IDs `F<call>-<seq>`, unique per run; kinds and units per DDL.
   - [x] Variance facts carry `favorable` and `magnitude`; provenance includes tool call ID, tool, arguments SHA-256, row key, field.
-  - [ ] Facts persisted to `audit.fact` in the same transaction as the `FACTS_REGISTERED` event (once M5-01 exists).
+  - [x] Facts persisted to `audit.fact` in the same transaction as the `FACTS_REGISTERED` event (once M5-01 exists).
 
 #### M2-11 Tool framework
 - **Spec:** §10.1, §10.3 (common types), §10.5 rule 1 · **Priority:** Must · **Size:** M · **Depends on:** M1-06, M2-10
@@ -590,15 +590,15 @@ M0-01..06 → M1-01..06 → M1-07..10 → M1-11..15 (ci profile) → M1-17
 #### M5-01 Hash-chained audit writer
 - **Spec:** §15.1, §15.2 · **Priority:** Must · **Size:** M · **Depends on:** M1-05
 - **Acceptance criteria**
-  - [ ] `row_hash = SHA-256(prev_hash ‖ JCS(event))` with RFC 8785 canonicalisation; genesis `prev_hash` = 64 zeros.
-  - [ ] Inserts serialised with `pg_advisory_xact_lock`; concurrent writers produce a valid chain (stress test).
-  - [ ] All event types from §15.1 have typed payload models.
+  - [x] `row_hash = SHA-256(prev_hash ‖ JCS(event))` with RFC 8785 canonicalisation; genesis `prev_hash` = 64 zeros. Hashed fields per ADR-014.
+  - [x] Inserts serialised with `pg_advisory_xact_lock`; concurrent writers produce a valid chain (stress test).
+  - [x] All event types from §15.1 have typed payload models.
 
 #### M5-02 `vc audit verify`
 - **Spec:** §15.2, UC-06 · **Priority:** Must · **Size:** S · **Depends on:** M5-01
 - **Acceptance criteria**
-  - [ ] Recomputes the chain over `--from/--to`; reports the first break.
-  - [ ] Test: tampering with a payload (as superuser, triggers disabled) is detected.
+  - [x] Recomputes the chain over `--from/--to`; reports the first break.
+  - [x] Test: tampering with a payload (as superuser, triggers disabled) is detected.
 
 #### M5-03 Numeric grounding validator
 - **Spec:** §13.2 · **Priority:** Must · **Size:** M · **Depends on:** M3-07
@@ -892,6 +892,7 @@ M0-01..06 → M1-01..06 → M1-07..10 → M1-11..15 (ci profile) → M1-17
 | ADR-009 MCP tool layer | M2-11, M2-15..19, M3-06, M4-08, M4-10, M5-10, M5-12, M6-02 |
 | ADR-011 Identity fields in tool arguments rejected | M2-11, M2-17, M2-18 |
 | ADR-012 Bedrock with Claude Haiku 5.5 | M3-02, M3-06, M3-10, M7-09 |
+| ADR-014 Audit hash fields | M5-01, M5-02, M8-06 |
 
 ### Not scheduled (post-v1, §28.4)
 
