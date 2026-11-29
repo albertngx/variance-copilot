@@ -112,7 +112,7 @@ async def test_a_question_runs_through_mcp_and_records_the_run(
         "status": "SUCCEEDED",
         "requested_by": "analyst_us",
         "company_scope": ["US10"],
-        "prompt_version": "qa@1",
+        "prompt_version": "qa@2",
         "model_provider": "scripted",
         "model_id": "test-model",
         "input_tokens": 2000,

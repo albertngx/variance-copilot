@@ -69,3 +69,9 @@ The project's AWS account cannot call Claude Haiku 5.5 yet: every region and the
 Until access is granted, development uses `global.anthropic.claude-haiku-4-5-20251001-v1:0` (USD 1.00 / 5.00 per million tokens, about USD 0.06 per Q&A run). The decision above is unchanged: recordings for the thin slice (M3-10) and nightly runs wait for Haiku 5.5, and switching back is a change of `VC_LLM_MODEL`.
 
 The M3-02 live smoke test confirmed the open risk above: structured output and tools combine in one Converse request.
+
+## Update 2026-11-29: thin slice recorded on Haiku 4.5
+
+Haiku 5.5 access is still pending. Rather than wait, the thin slice (M3-10) is recorded on Haiku 4.5, so the replay test runs in CI now. The recorded model is pinned as `RECORDED_MODEL` in `tests/integration/test_thin_slice.py`; because the model ID is part of every recording's key, moving to Haiku 5.5 means changing that constant and running `make record`. Nightly runs still wait for Haiku 5.5.
+
+Haiku 4.5 answered all three cases with valid placeholders, so the Sonnet step-up in decision 3 is not triggered. Driver quality was uneven (see design-docs/05-agent.md, Thin slice); the evaluation gates (M7) decide whether a step-up is needed.

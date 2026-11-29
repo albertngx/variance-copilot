@@ -5,7 +5,7 @@
 | **Source** | [SPEC.md](SPEC.md) v1.1 (section references are `§n`) |
 | **Decisions** | [ADR-009](docs/adr/0009-mcp-tool-layer.md) MCP tool layer; [ADR-011](docs/adr/0011-reject-identity-in-tool-arguments.md) identity fields in tool arguments rejected; [ADR-012](docs/adr/0012-bedrock-haiku-default-model.md) Bedrock with Claude Haiku 5.5 |
 | **Structure** | One epic per milestone (§28.1); tasks are `M<epic>-<nn>` |
-| **Last updated** | 2026-11-08 (ADR-012, M3-07) |
+| **Last updated** | 2026-11-29 (M3-10) |
 
 ## How to read this
 
@@ -388,7 +388,6 @@ M0-01..06 → M1-01..06 → M1-07..10 → M1-11..15 (ci profile) → M1-17
 
 #### M2-15 Tool contract snapshots
 - **Spec:** §20 (contract), §10.5 rule 8 · **Priority:** Must · **Size:** S · **Depends on:** M2-12, M2-13, M2-17
-- **Acceptance criteria**
 - Pulled ahead of M2-13: the snapshot covers the six data tools, and each M2-13 tool PR regenerates it so its schema diff is reviewed.
 - **Acceptance criteria**
   - [x] The MCP `tools/list` result (names, descriptions, input and output schemas, annotations) snapshotted in `tests/contract/`.
@@ -503,8 +502,8 @@ M0-01..06 → M1-01..06 → M1-07..10 → M1-11..15 (ci profile) → M1-17
 #### M3-10 Thin-slice end-to-end
 - **Spec:** §28.1 M3 DoD · **Priority:** Must · **Size:** M · **Depends on:** M3-08, M1-18
 - **Acceptance criteria**
-  - [ ] Three golden cases (suggested: QA-E01-001, QA-E05, QA-E06) answered on the `ci` profile with all placeholders resolving.
-  - [ ] Recordings committed; the same three run green in CI via replay.
+  - [x] Three golden cases (QA-E01-001, QA-E05-001, QA-E06-001) answered on the `ci` profile with all placeholders resolving.
+  - [x] Recordings committed; the same three run green in CI via replay. Recorded on Claude Haiku 4.5 (ADR-012 update).
 
 ---
 

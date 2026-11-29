@@ -32,7 +32,7 @@ flowchart LR
 | [06 Guardrails](06-guardrails.md) | Placeholders, validators, scope, injection, fallback | Product | Design |
 | [07 Retrieval](07-retrieval.md) | Policy corpus, ingestion, hybrid search, citations | Product (corpus content is scaffolding) | Design |
 | [08 Review and audit](08-review-and-audit.md) | Approval workflow, hash-chained audit trail | Product | Design |
-| [09 Evaluation](09-evaluation.md) | Golden set, replay mode, metrics and CI gates | Quality tooling | Design |
+| [09 Evaluation](09-evaluation.md) | Golden set, replay mode, metrics and CI gates | Quality tooling | Partial |
 | [10 Deployment](10-deployment.md) | AWS reference architecture and the local Docker mirror on the M4 Pro | Scaffolding | Design |
 
 Planned once built: API and CLI, observability.
@@ -73,6 +73,7 @@ flowchart LR
 | 2026-11-08 | [ADR-011](../docs/adr/0011-reject-identity-in-tool-arguments.md) | Scope and run identifiers in tool arguments are rejected; in `_meta` ignored | 04 |
 | 2026-11-08 | [ADR-012](../docs/adr/0012-bedrock-haiku-default-model.md) | Default model: Amazon Bedrock (Converse) with Claude Haiku 5.5; rejected sampling parameters not sent | 05 |
 | 2026-11-22 | [ADR-013](../docs/adr/0013-sequential-tool-calls.md) | A turn's tool calls run one after another in the model's order, at most four per turn | 05 |
+| 2026-11-29 | [ADR-012](../docs/adr/0012-bedrock-haiku-default-model.md) (update) | The thin slice is recorded on Claude Haiku 4.5; moving to Haiku 5.5 is a constant and `make record` | 05, 09 |
 
 ## Conventions
 

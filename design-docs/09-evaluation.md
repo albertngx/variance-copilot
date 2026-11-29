@@ -1,6 +1,6 @@
 # 09 Evaluation
 
-**Status:** Design · **Spec:** §19 · **Backlog:** M7-01..M7-10
+**Status:** Partial · **Spec:** §19 · **Backlog:** M7-01..M7-10
 
 ## Role
 
@@ -91,3 +91,4 @@ sequenceDiagram
 ## Implementation notes
 
 - 2026-11-08 — `ReplayProvider` and `RecordingProvider` built (M3-03): one gzipped cassette per request in `eval/cassettes/`, keyed by the request SHA-256. Details in [05 Agent](05-agent.md#cassettes); plain-language walkthrough in [docs/record-and-replay.md](../docs/record-and-replay.md). The eval runner, metrics and gates (M7) are not built yet.
+- 2026-11-29 — Thin slice (M3-10): `eval/golden/thin_slice.yaml` holds QA-E01-001, QA-E05-001 and QA-E06-001 in the Appendix B format, so the M7-01 loader reads them unchanged. `tests/integration/test_thin_slice.py` stands in for the runner until M7-06: it replays each case from `eval/cassettes/<case>/` on the `ci` profile and checks status, resolved placeholders, company codes and comparison. It does not score drivers or facts yet (M7-02..M7-04). `make record` re-records with the live model; `--record-cassettes` is refused in CI. Results and the known answer defects are in [05 Agent](05-agent.md#thin-slice-m3-10).

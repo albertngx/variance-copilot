@@ -426,7 +426,7 @@ async def test_the_run_record_has_prompt_model_tokens_cost_and_output() -> None:
         ("US10",),
     )
     assert (start.prompt_version, start.model_provider, start.model_id) == (
-        "qa@1",
+        "qa@2",
         "scripted",
         MODEL,
     )
@@ -456,7 +456,7 @@ async def test_events_follow_the_run_in_order() -> None:
     ]
     started = run.events.events[0].payload
     prompts = Prompts.load()
-    assert started["prompts"]["qa"] == {"version": 1, "sha256": prompts.system.render().sha256}
+    assert started["prompts"]["qa"] == {"version": 2, "sha256": prompts.system.render().sha256}
     assert set(started["prompts"]) == {"qa", "question"}
     assert started["data_version"] == "data-v1"
     assert run.events.events[3].payload["facts"] == {"F1-1": "-41200000"}

@@ -82,11 +82,21 @@ def _reference_violations(
                 violations.append(f"drivers.{n}: no fact {fact_id} in this run")
     cited = [*answer.citation_ids, *(c for driver in answer.drivers for c in driver.citation_ids)]
     violations += [
-        f"citation {chunk_id} was not retrieved in this run"
+        _citation_violation(chunk_id, facts)
         for chunk_id in dict.fromkeys(cited)
         if chunk_id not in citations
     ]
     return violations
+
+
+def _citation_violation(chunk_id: str, facts: FactLedger) -> str:
+    if facts.get(chunk_id) is not None:
+        return (
+            f"citation {chunk_id} is a fact ID: citation_ids lists only document chunk IDs "
+            "from search_documents; remove it, and put fact IDs in impact_fact_id or "
+            "evidence_fact_ids"
+        )
+    return f"citation {chunk_id} was not retrieved in this run"
 
 
 def _placeholder_violation(location: str, body: str, facts: FactLedger) -> str | None:
