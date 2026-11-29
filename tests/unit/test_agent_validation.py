@@ -107,6 +107,15 @@ def test_citations_must_have_been_retrieved() -> None:
     assert found == ["citation POL-001#3 was not retrieved in this run"]
 
 
+def test_a_fact_id_given_as_a_citation_says_where_fact_ids_belong() -> None:
+    found = violations(answer(citation_ids=["F1-1"]))
+
+    assert found == [
+        "citation F1-1 is a fact ID: citation_ids lists only document chunk IDs from "
+        "search_documents; remove it, and put fact IDs in impact_fact_id or evidence_fact_ids"
+    ]
+
+
 def test_an_unclosed_placeholder_fails_at_rendering() -> None:
     assert violations(answer(headline="Sales fell {{F1-1|abs.")) == [
         "unclosed placeholder in 'Sales fell {{F1-1|abs.'"

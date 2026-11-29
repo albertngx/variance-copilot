@@ -31,6 +31,8 @@ from variance_copilot.agent.providers.base import (
 )
 from variance_copilot.agent.runs import RunEnd, RunStart
 from variance_copilot.config import ModelPrice, Role
+from variance_copilot.finance.periods import Period
+from variance_copilot.finance.reference import ReportingCalendar
 from variance_copilot.tools.context import Principal
 from variance_copilot.tools.facts import Fact, FactKind, FactLedger, Provenance
 
@@ -43,6 +45,7 @@ USAGE = Usage(input_tokens=1000, output_tokens=100)
 CALL_COST = Decimal("0.0015")
 COMPARE_SCHEMA = {"type": "object", "properties": {"company_code": {"type": "string"}}}
 DATA = DataInfo(version="data-v1", as_of="2026-10-09")
+CALENDAR = ReportingCalendar(Period(2026, 9), "BUD26", "FC226")
 
 type Step = Completion | Callable[[list[Message]], Completion]
 
@@ -184,6 +187,7 @@ class Harness:
     events: MemoryEvents = field(default_factory=MemoryEvents)
     limits: Limits = field(default_factory=Limits)
     price: ModelPrice = PRICE
+    calendar: ReportingCalendar = CALENDAR
 
     async def ask(self, question: str = "Why are US10 net sales below budget?") -> RunResult:
         agent = Agent(
@@ -193,6 +197,7 @@ class Harness:
             store=self.store,
             events=self.events,
             data=DATA,
+            calendar=self.calendar,
             limits=self.limits,
         )
         return await agent.ask(question, ANALYST_US, self.tools, self.tools.ledger, run_id=uuid4())
@@ -240,6 +245,18 @@ async def test_the_model_sees_the_listed_tools_and_pinned_parameters() -> None:
     assert "Why are US10 net sales below budget?" in user.content
     assert "US10" in user.content.split("Context")[1]
     assert "2026-10-09" in user.content
+    assert "Last closed period: FY2026 P09 (fiscal_year 2026, period 9)" in user.content
+    assert '"budget" means BUD26 and "forecast" means FC226' in user.content
+
+
+async def test_a_year_without_a_forecast_says_so_in_the_question() -> None:
+    run = harness(completion(answer()))
+    run.calendar = ReportingCalendar(Period(2026, 9), "BUD26", None)
+
+    await run.ask()
+
+    _, user = run.model.requests[0]["messages"]
+    assert "Latest forecast for FY2026: none approved" in user.content
 
 
 async def test_tool_calls_run_one_by_one_in_the_order_the_model_listed() -> None:
@@ -409,7 +426,7 @@ async def test_the_run_record_has_prompt_model_tokens_cost_and_output() -> None:
         ("US10",),
     )
     assert (start.prompt_version, start.model_provider, start.model_id) == (
-        "qa@1",
+        "qa@2",
         "scripted",
         MODEL,
     )
@@ -439,7 +456,7 @@ async def test_events_follow_the_run_in_order() -> None:
     ]
     started = run.events.events[0].payload
     prompts = Prompts.load()
-    assert started["prompts"]["qa"] == {"version": 1, "sha256": prompts.system.render().sha256}
+    assert started["prompts"]["qa"] == {"version": 2, "sha256": prompts.system.render().sha256}
     assert set(started["prompts"]) == {"qa", "question"}
     assert started["data_version"] == "data-v1"
     assert run.events.events[3].payload["facts"] == {"F1-1": "-41200000"}

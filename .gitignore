@@ -30,6 +30,10 @@ generated/
 # Local backlog working copy
 backlog/
 
+# Local notebook (Archify pages)
+notebook/
+.archify/
+
 # Infra
 cdk.out/
 

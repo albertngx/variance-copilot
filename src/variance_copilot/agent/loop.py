@@ -31,6 +31,7 @@ from variance_copilot.agent.runs import RunEnd, RunStart, RunStatus, RunStore, c
 from variance_copilot.agent.schemas import Answer
 from variance_copilot.agent.validation import CheckedAnswer, check_answer
 from variance_copilot.config import ModelPrice, Settings
+from variance_copilot.finance.reference import ReportingCalendar
 from variance_copilot.tools.context import Principal
 from variance_copilot.tools.facts import FactLedger
 
@@ -140,6 +141,7 @@ class Agent:
     store: RunStore
     events: RunEvents
     data: DataInfo
+    calendar: ReportingCalendar
     limits: Limits = Limits()
     prompts: Prompts = field(default_factory=Prompts.load)
 
@@ -154,8 +156,16 @@ class Agent:
     ) -> RunResult:
         scope = tuple(sorted(principal.company_scope))
         system = self.prompts.system.render()
+        closed = self.calendar.last_closed
         user = self.prompts.question.render(
-            question=question, company_codes=", ".join(scope), as_of=self.data.as_of
+            question=question,
+            company_codes=", ".join(scope),
+            as_of=self.data.as_of,
+            fiscal_year=str(closed.fiscal_year),
+            period=f"{closed.period:02d}",
+            period_number=str(closed.period),
+            budget=self.calendar.budget,
+            latest_forecast=self.calendar.latest_forecast or "none approved",
         )
         self.store.start(
             RunStart(

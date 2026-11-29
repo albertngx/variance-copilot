@@ -1,8 +1,8 @@
 {
   "question": {
     "id": "question",
-    "sha256": "aba2068ee1d71455c4fc557230f121526ce4720b2e492fd72aafff274205d576",
-    "version": 1
+    "sha256": "3d3cb85576d24aa3ee305ffba142064b820d88a2d8f9303e0371b7723ec28a9c",
+    "version": 2
   },
   "repair": {
     "id": "repair",
@@ -11,7 +11,7 @@
   },
   "system/qa": {
     "id": "qa",
-    "sha256": "b2f320a2959819c3e16b68d48c99fce28d658791ff14df5034192b9ce993e47e",
-    "version": 1
+    "sha256": "6c45a82d21f69ad5b299181d6504dfb5f323d47cc38f4950579f53c05e7e1631",
+    "version": 2
   }
 }

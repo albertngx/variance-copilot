@@ -9,6 +9,7 @@ from variance_copilot.finance.periods import Period
 from variance_copilot.finance.versions import (
     PlanKind,
     PlanVersion,
+    budget_version,
     latest_forecast,
     resolve_version,
 )
@@ -75,6 +76,20 @@ def test_no_forecast_for_the_year() -> None:
         resolve_version("LATEST_FC", [Period(2025, 3)], VERSIONS)
 
     assert excinfo.value.code is ErrorCode.NO_FORECAST
+
+
+def test_budget_version_is_the_years_budget() -> None:
+    later = PlanVersion("BUD26B", 2026, PlanKind.BUDGET, 0, "B26", datetime(2026, 2, 1, tzinfo=UTC))
+
+    assert budget_version(2026, VERSIONS).plan_category == "BUD26"
+    assert budget_version(2026, [*VERSIONS, later]).plan_category == "BUD26B"
+
+
+def test_no_budget_for_the_year() -> None:
+    with pytest.raises(FinanceError) as excinfo:
+        budget_version(2027, VERSIONS)
+
+    assert excinfo.value.code is ErrorCode.UNKNOWN_VERSION
 
 
 def test_unknown_version() -> None:

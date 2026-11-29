@@ -3,12 +3,19 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
+from dataclasses import dataclass
 
 from sqlalchemy import Connection, text
 
-from variance_copilot.finance.periods import Period, PeriodState, PeriodStatus
+from variance_copilot.finance.codes import ErrorCode, FinanceError
+from variance_copilot.finance.periods import Period, PeriodState, PeriodStatus, last_closed_period
 from variance_copilot.finance.translation import GROUP_CURRENCY, FxRate, FxRates
-from variance_copilot.finance.versions import PlanKind, PlanVersion
+from variance_copilot.finance.versions import (
+    PlanKind,
+    PlanVersion,
+    budget_version,
+    latest_forecast,
+)
 
 _PLAN_VERSIONS = text(
     "SELECT plan_category, fiscal_year, kind, actuals_through_period, fx_rate_type, approved_at "
@@ -57,3 +64,25 @@ def load_fx_rates(conn: Connection) -> FxRates:
     return FxRates(
         FxRate(row.rate_type, row.from_currency, row.valid_from, row.rate) for row in rows
     )
+
+
+@dataclass(frozen=True)
+class ReportingCalendar:
+    """The scope's last closed period and that year's budget and latest forecast."""
+
+    last_closed: Period
+    budget: str
+    latest_forecast: str | None
+
+
+def load_reporting_calendar(conn: Connection, company_codes: Sequence[str]) -> ReportingCalendar:
+    last_closed = last_closed_period(load_period_statuses(conn, company_codes))
+    if last_closed is None:
+        raise FinanceError(ErrorCode.INVALID_PERIOD, "no closed period for the company codes")
+    versions = load_plan_versions(conn)
+    try:
+        forecast: str | None = latest_forecast(last_closed.fiscal_year, versions).plan_category
+    except FinanceError:
+        forecast = None
+    budget = budget_version(last_closed.fiscal_year, versions).plan_category
+    return ReportingCalendar(last_closed, budget, forecast)

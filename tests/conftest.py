@@ -55,11 +55,17 @@ def pytest_addoption(parser: pytest.Parser) -> None:
         action="store_true",
         help="rewrite contract snapshots; review the diff before committing",
     )
+    parser.addoption(
+        "--record-cassettes",
+        action="store_true",
+        help="call the live model and rewrite eval/cassettes; review the answers before committing",
+    )
 
 
 def pytest_configure(config: pytest.Config) -> None:
-    if config.getoption("--update-snapshots") and os.environ.get("CI"):
-        raise pytest.UsageError("--update-snapshots is refused in CI; update snapshots locally")
+    for option in ("--update-snapshots", "--record-cassettes"):
+        if config.getoption(option) and os.environ.get("CI"):
+            raise pytest.UsageError(f"{option} is refused in CI; run it locally")
 
 
 @pytest.fixture(scope="session")
@@ -171,6 +177,24 @@ def savepoint_transactions(conn: Connection) -> TransactionFactory:
 @pytest.fixture(scope="session")
 def reader_transactions() -> Callable[[Connection], TransactionFactory]:
     return savepoint_transactions
+
+
+def app_savepoints(conn: Connection) -> Callable[[], AbstractContextManager[Connection]]:
+    """``app.run`` writes as vc_app inside the seeded test transaction."""
+
+    @contextmanager
+    def transaction() -> Iterator[Connection]:
+        with conn.begin_nested():
+            conn.execute(text("SET LOCAL ROLE vc_app"))
+            yield conn
+            conn.execute(text("RESET ROLE"))
+
+    return transaction
+
+
+@pytest.fixture(scope="session")
+def app_transactions() -> Callable[[Connection], Callable[[], AbstractContextManager[Connection]]]:
+    return app_savepoints
 
 
 @pytest.fixture(scope="session")

@@ -1,0 +1,78 @@
+# Thin-slice golden cases (M3-10), in the Appendix B format so the M7-01 loader reads them unchanged.
+- id: QA-E01-001
+  split: dev
+  persona: analyst_us
+  mode: QA
+  question: "Why are US net sales below budget year to date?"
+  as_of: "2026-10-09"
+  expected:
+    status: ANSWERED
+    scope:
+      company_codes: [US10]
+      comparison: BUD26
+      period: {fiscal_year: 2026, period: 9, view: YTD}
+    drivers:
+      required: [E01, E07]
+      forbidden: [E12]
+      classifications:
+        E01: [LOSS_OF_EXCLUSIVITY, VOLUME, PRICE]
+        E07: [GTN_PRIOR_PERIOD, GTN]
+    facts:
+      - measure: net_sales_variance
+        scope: {company_codes: [US10]}
+        period: {fiscal_year: 2026, period: 9, view: YTD}
+        comparison: BUD26
+        tolerance_rel: 0.0005
+    citations:
+      required_any: [POL-001]
+  tags: [loe, gtn, version-bud, thin-slice]
+
+- id: QA-E05-001
+  split: dev
+  persona: group_fpa
+  mode: QA
+  question: "Why was IE10 cost of goods sold above budget in July 2026?"
+  as_of: "2026-10-09"
+  expected:
+    status: ANSWERED
+    scope:
+      company_codes: [IE10]
+      comparison: BUD26
+      period: {fiscal_year: 2026, period: 7, view: MTD}
+    drivers:
+      required: [E05]
+      classifications:
+        E05: [ONE_OFF]
+    facts:
+      - measure: pnl_line_variance
+        pnl_line: COGS
+        scope: {company_codes: [IE10]}
+        period: {fiscal_year: 2026, period: 7, view: MTD}
+        comparison: BUD26
+        tolerance_rel: 0.0005
+  tags: [one-off, cogs, thin-slice]
+
+- id: QA-E06-001
+  split: dev
+  persona: analyst_es
+  mode: QA
+  question: "Why were ES10 R&D costs above budget in June 2026?"
+  as_of: "2026-10-09"
+  expected:
+    status: ANSWERED
+    scope:
+      company_codes: [ES10]
+      comparison: BUD26
+      period: {fiscal_year: 2026, period: 6, view: MTD}
+    drivers:
+      required: [E06]
+      classifications:
+        E06: [MISPOSTING, TIMING]
+    facts:
+      - measure: pnl_line_variance
+        pnl_line: RESEARCH_DEVELOPMENT
+        scope: {company_codes: [ES10]}
+        period: {fiscal_year: 2026, period: 6, view: MTD}
+        comparison: BUD26
+        tolerance_rel: 0.0005
+  tags: [misposting, timing, thin-slice]

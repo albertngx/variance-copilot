@@ -127,7 +127,7 @@ Never calculate; never type digits; always state scope; separate FX; explain mat
 
 ### Built so far
 
-M3-01 (provider interface), M3-03 (replay and record), M3-04 (output schemas) and M3-05 (prompt management) on branch `e3-agent-groundwork`. OD-1 is settled by ADR-012 (Bedrock, Claude Haiku 5.5). The renderer (M3-07) followed on branch `e3-renderer`, the Bedrock provider (M3-02) on branch `e3-bedrock-provider`, and the agent loop with `vc ask` (M3-06, M3-08) on branch `e3-agent-loop`. Next: the thin slice of three golden cases (M3-10), after the container PR.
+M3-01 (provider interface), M3-03 (replay and record), M3-04 (output schemas) and M3-05 (prompt management) on branch `e3-agent-groundwork`. OD-1 is settled by ADR-012 (Bedrock, Claude Haiku 5.5). The renderer (M3-07) followed on branch `e3-renderer`, the Bedrock provider (M3-02) on branch `e3-bedrock-provider`, the agent loop with `vc ask` (M3-06, M3-08) on branch `e3-agent-loop`, and the thin slice of three golden cases (M3-10) on branch `e3-thin-slice`. Next: the audit writer, grounding validator and fallback (M5-01, M5-03, M5-09) on the critical path, with the bridges (M2-05..M2-09) alongside.
 
 | Module | Task | Contents |
 | --- | --- | --- |
@@ -149,6 +149,9 @@ M3-01 (provider interface), M3-03 (replay and record), M3-04 (output schemas) an
 | `agent/ask.py` | M3-08 | `ask_as_dev_user(question, user)`: dev-user principal, tool session, in-memory MCP client, provider, price, data version |
 | `prompts/question.md` | M3-06 | User turn: the question plus scope context (`$question`, `$company_codes`, `$as_of`) |
 | `db/session.py` | M3-06 | `app_transaction(engine)`: read-write transaction as `vc_app` |
+| `finance/reference.py` | M3-10 | `ReportingCalendar` and `load_reporting_calendar(conn, company_codes)`; `last_closed_period` (periods) and `budget_version` (versions) |
+| `eval/golden/thin_slice.yaml` | M3-10 | QA-E01-001, QA-E05-001, QA-E06-001 in the Appendix B format |
+| `tests/integration/test_thin_slice.py` | M3-10 | Answers each case on the `ci` profile from `eval/cassettes/<case>/`; `--record-cassettes` (`make record`) re-records |
 
 ### Provider selection
 
@@ -231,7 +234,7 @@ flowchart LR
 - **Credentials:** the default boto3 chain. Locally that is `aws login` with an IAM user, which boto3 reads only with `botocore[crt]`, a dev dependency. Deployed code uses an IAM role and needs no extra.
 - **Tests:** unit tests answer Converse at botocore's HTTP layer (`before-send`), so serialization, error parsing and retries run for real without network. `tests/live/test_bedrock_live.py` does a tool round trip ending in a valid `Answer`; it reads `VC_LLM_MODEL` from `.env` and runs only with `VC_LIVE_TESTS=1` (`make test-live`).
 - **Verified live (2026-11-22)** on Claude Haiku 4.5 (`eu.` and `global.` profiles): structured output and tools combine in one Converse request, the trimmed `Answer` schema is accepted, and `thinking: disabled` is accepted. This settles the open question in ADR-012's risks.
-- **Interim model:** the account cannot call Haiku 5.5 yet ("not available for this account" in every region and in the console). Development uses `global.anthropic.claude-haiku-4-5-20251001-v1:0` until AWS grants access (ADR-012 update); both prices are in `config/model_prices.yaml`. M3-10 recordings wait for Haiku 5.5.
+- **Interim model:** the account cannot call Haiku 5.5 yet ("not available for this account" in every region and in the console). Development uses `global.anthropic.claude-haiku-4-5-20251001-v1:0` until AWS grants access (ADR-012 update); both prices are in `config/model_prices.yaml`. The M3-10 recordings use Haiku 4.5 (ADR-012 update of 2026-11-29).
 
 ### Agent loop and `vc ask`
 
@@ -268,11 +271,41 @@ sequenceDiagram
 - **Outcomes:** `SUCCEEDED`; `FAILED_VALIDATION`; `ABORTED_BUDGET` when the summed cost passes `VC_MAX_COST_USD_PER_RUN` (default USD 0.50, §12.3); `FAILED` for the turn limit, the 90 s wall clock, a provider error or a refusal. An unexpected exception closes the run as `FAILED` ("internal error") and is re-raised.
 - **Cost:** after every call, from `config/model_prices.yaml` by `VC_LLM_MODEL`. Replayed runs report the cost of the recorded model, so a budget abort replays the same way.
 - **Wall clock:** the provider call runs in a worker thread; at the 90 s deadline the loop stops waiting for it, although the abandoned call may still finish and be billed.
-- **Run record:** `app.run` is written as `vc_app` at start (`RUNNING`) and at the end (status, tokens, cost, `output` with the answer, Markdown, violations or error). `prompt_version` is `qa@1`; the prompt SHA-256 values travel in `RUN_STARTED`.
+- **Run record:** `app.run` is written as `vc_app` at start (`RUNNING`) and at the end (status, tokens, cost, `output` with the answer, Markdown, violations or error). `prompt_version` is `qa@<version>` (`qa@2` since M3-10); the prompt SHA-256 values travel in `RUN_STARTED`.
 - **Events:** `RUN_STARTED` (prompt IDs, versions and SHA-256, model, configuration hash, data version), `LLM_CALL` (its `request_sha256` equals the replay cassette key), `TOOL_CALL`, `FACTS_REGISTERED`, `VALIDATION`, `REPAIR_REQUESTED`, `RUN_COMPLETED` or `RUN_FAILED`. They go to `MemoryEvents` until the hash-chained writer (M5-01) and its wiring (M5-10).
 - **`vc ask`:** the user comes from `config/dev_users.yaml`; the `group` claim expands to every company code in `md.company_code`. Users without a finance role or company scope are refused before any model call. `VC_MCP_TRANSPORT=http` is refused until the remote endpoint exists (M2-18).
-- **First live run (2026-11-22,** Claude Haiku 4.5, `dev` profile): `SUCCEEDED` in 2 turns and 2 tool calls, about 15,500 input and 300 output tokens, USD 0.017, 14 s. The answer was weak: the model chose period 10, which is still open, and `BUD25` instead of `BUD26`. The question context should name the last closed period and the year's budget version; that prompt work belongs to M3-10.
+- **First live run (2026-11-22,** Claude Haiku 4.5, `dev` profile): `SUCCEEDED` in 2 turns and 2 tool calls, about 15,500 input and 300 output tokens, USD 0.017, 14 s. The answer was weak: the model chose period 10, which is still open, and `BUD25` instead of `BUD26`. The question context should name the last closed period and the year's budget version; M3-10 added that (below).
 - **Not yet:** deterministic fallback (M5-09), the full validators (M5-03..05), the scope classifier (M5-06), persisted audit events (M5-01, M5-10).
+
+### Thin slice (M3-10)
+
+```mermaid
+flowchart LR
+  G["eval/golden/thin_slice.yaml<br/>question, persona, expected scope"] --> T["test_thin_slice.py<br/>ci profile, MCP session, Agent"]
+  T -- "default (CI)" --> RP["ReplayProvider<br/>eval/cassettes/&lt;case&gt;/"]
+  T -- "--record-cassettes<br/>(make record)" --> REC["RecordingProvider<br/>wraps Bedrock, clears the case folder first"]
+  REC --> CAS[("eval/cassettes/&lt;case&gt;/")]
+  RP --> CAS
+  T --> A["SUCCEEDED, no unresolved placeholder,<br/>expected company codes and comparison"]
+```
+
+- **Question context (`question` v2):** the user turn now names the last closed period (`FY2026 P09 (fiscal_year 2026, period 9)`), says every period up to it is closed and final, and names the year's budget and latest forecast. It makes them the defaults: "year to date" is P01 to the last closed period with view YTD, one month is that period with view MTD, "budget" and "forecast" are those versions.
+- **Reporting calendar:** `load_reporting_calendar` runs under the principal's row-level scope (`tool_transaction` in `vc ask`). The last closed period is the latest regular period closed for every company code with status rows, so a scope that mixes a closed and a closing company uses the earlier one. Special periods never count. With several budgets for the year the most recently approved wins; a year without a forecast renders "none approved".
+- **System prompt (`qa` v2):** three additions to the SPEC §12.5 draft, which SPEC labels a draft and versions as a file. Rule 2: a placeholder renders with its unit, so no currency or `%` next to it, and placeholders are for numbers only. Rule 6: find the driver below the P&L line (`compare` grouped by `pnl_line` and `brand`, or by `pnl_line`, `gl_account` and `cost_center`, then `journal_lines` for the largest contributor). Rule 7: `citation_ids` hold only chunk IDs from `search_documents`.
+- **Repair message:** a citation that is actually a fact ID now says so and where fact IDs belong; before, the repair turn repeated the same mistake.
+- **One code path for record and replay:** the test builds the provider. Without the flag it replays from `eval/cassettes/<case>/`; with `--record-cassettes` (refused in CI) it deletes that case's recordings and records through Bedrock. Requests are therefore identical in both modes, and `vc ask` against a database seeded with the `ci` profile replays the same files.
+- **Recorded model:** `RECORDED_MODEL` in the test pins Haiku 4.5. The model ID is part of every recording's key, so moving to Haiku 5.5 is that constant plus `make record`.
+- **Results (2026-11-29, Haiku 4.5, `ci` profile):** all three `SUCCEEDED` with every placeholder resolved; 3 to 6 turns, 3 to 5 tool calls, USD 0.12 to 0.29 per run.
+
+| Case | Required events | What the recorded answer found |
+| --- | --- | --- |
+| QA-E01-001 | E01, E07 | CARDIVEX shortfall as VOLUME (allowed for E01); the LUMORA shortfall as VOLUME, not a gross-to-net true-up (E07 missed); also lists an immaterial brand |
+| QA-E05-001 | E05 | The RESPIRA write-off on 50020000 at IE10-MFG-QA, ONE_OFF and non-recurring |
+| QA-E06-001 | E06 | The Lumen Health invoice on 61000000 at ES10-RD-MEDAFF, but as LAUNCH, not a misposting |
+
+- **Known defects in the recorded answers**, left for the validators rather than hidden by re-recording: units written next to placeholders ("EUR 18.0m EUR"), signs that contradict the direction word ("−USD 2.7m was incurred"), and claims the data does not support ("driven entirely by"). The numeric grounding and direction checks (M5-03, M5-04) and the driver metrics (M7-03, M7-04) catch these.
+- **Prompt iterations:** five recording rounds. Round 1 (context only) picked the right period and budget but stopped at P&L lines and put fact IDs in `citation_ids`. Round 2 added rules 6 and 7: all succeeded, still shallow. Round 3 made rule 6 stricter and added the one-month MTD default: two cases drilled down, one typed a raw amount. Round 4 added the placeholder-unit rule: answers called closed periods preliminary, and grouping by brand alone summed every P&L line of the brand. Round 5 fixed both wordings and is the committed one; each case succeeded on its first attempt.
+- **Cost:** `compare` grouped by account and cost center returned 40 to 59 rows (up to 190,000 characters) in one tool result, so a run reads 115,000 to 290,000 input tokens. On Haiku 4.5 that is USD 0.12 to 0.29 per run, under the USD 0.50 cap; Haiku 5.5 would be a tenth of that. `top_contributors` (M2-13, capped at 20 rows) is the planned answer.
 
 ### Schemas and prompts
 
@@ -312,3 +345,4 @@ flowchart LR
 - 2026-11-08 — Renderer built (M3-07).
 - 2026-11-22 — Bedrock provider built (M3-02); live smoke test layer added. Claude Haiku 4.5 is the interim development model until the account has Haiku 5.5 access.
 - 2026-11-22 — Agent loop and `vc ask` built (M3-06, M3-08). ADR-013: a turn's tool calls run one after another. The per-run cost cap default follows §12.3 (USD 0.50).
+- 2026-11-29 — Thin slice (M3-10): question context with the reporting calendar, `qa` and `question` prompts v2, three golden cases recorded on Haiku 4.5 and replayed in CI.
