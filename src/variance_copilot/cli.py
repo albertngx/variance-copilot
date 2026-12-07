@@ -276,9 +276,38 @@ app.add_typer(audit_app, name="audit")
 
 
 @audit_app.command("verify")
-def audit_verify() -> None:
-    """Verify the hash chain."""
-    _not_implemented("M5")
+def audit_verify(
+    first: Annotated[
+        int | None, typer.Option("--from", help="First event ID; default the genesis event.")
+    ] = None,
+    last: Annotated[
+        int | None, typer.Option("--to", help="Last event ID; default the head.")
+    ] = None,
+) -> None:
+    """Recompute the hash chain and report the first break."""
+    from variance_copilot.audit.verify import verify_chain
+    from variance_copilot.db.session import auditor_transaction
+
+    engine = _engine()
+    try:
+        with auditor_transaction(engine) as conn:
+            report = verify_chain(conn, first, last)
+    finally:
+        engine.dispose()
+    if report.broken is not None:
+        typer.echo(
+            f"audit chain broken at event {report.broken.event_id}: {report.broken.reason} "
+            f"({report.events} events verified before it)",
+            err=True,
+        )
+        raise typer.Exit(code=1)
+    if not report.events:
+        typer.echo("no audit events in the range")
+        return
+    typer.echo(
+        f"audit chain intact: {report.events} events "
+        f"(event {report.first_event} to {report.last_event}), head {report.head}"
+    )
 
 
 auth_app = typer.Typer(help="Authentication helpers.", no_args_is_help=True)

@@ -3,10 +3,10 @@
 | | |
 | --- | --- |
 | **Document** | `SPEC.md` (repository seed and source of truth) |
-| **Version** | 1.4 (ADR-012: Amazon Bedrock with Claude Haiku 5.5 as the default model) |
+| **Version** | 1.5 (ADR-014: hashed fields of an audit event) |
 | **Owner** | Albert Navarro |
 | **Status** | Approved for implementation |
-| **Last updated** | 2026-11-08 |
+| **Last updated** | 2026-11-29 |
 
 Normative keywords **MUST**, **MUST NOT**, **SHOULD** and **MAY** follow RFC 2119. Anything that deviates from this document is recorded as an Architecture Decision Record (ADR) under `docs/adr/` and this file is updated in the same pull request.
 
@@ -284,6 +284,7 @@ This ordering keeps cost predictable, guarantees that every material variance is
 | ADR-011 | Company scope, roles and run identifiers in tool arguments are rejected (`INVALID_ARGUMENTS`); in request `_meta` they are ignored | Strict inputs tell a client it cannot set its scope instead of answering silently; `_meta` carries SDK keys every client sends |
 | ADR-012 | Amazon Bedrock (Converse API) with Claude Haiku 5.5 is the default model for development, recording and nightly runs; sampling parameters the model rejects are not sent | Lowest cost for a proof of concept; one AWS account; replay, not temperature, makes CI repeatable |
 | ADR-013 | A turn's tool calls run one after another in the model's order, at most four per turn | The tool session already serialises calls; deterministic fact IDs keep replayed runs identical to recordings |
+| ADR-014 | The audit hash covers `{run_id, seq, event_type, actor, occurred_at, payload}` in RFC 8785 form; `event_id` is not hashed | The database assigns `event_id` at insert; verification needs only the stored row |
 
 ---
 
@@ -2084,9 +2085,9 @@ Every significant action writes one row to `audit.event`. Run-scoped events shar
 
 ### 15.2 Tamper evidence
 
-- `row_hash = SHA-256(prev_hash ‖ JCS(event without hash fields))`, where JCS is the JSON Canonicalization Scheme (RFC 8785).
+- `row_hash = SHA-256(prev_hash ‖ JCS(event))`, where JCS is the JSON Canonicalization Scheme (RFC 8785) and the hashed event is `{run_id, seq, event_type, actor, occurred_at, payload}`: `event_id` is assigned by the database at insert and is not hashed (ADR-014).
 - The chain is global. The first event uses 64 zeros as `prev_hash`.
-- Inserts are serialised with `pg_advisory_xact_lock` on a constant key; the writer reads the latest `row_hash` inside the same transaction.
+- Inserts are serialised with `pg_advisory_xact_lock` on a constant key; the writer reads the latest `row_hash`, the run's next `seq` and `clock_timestamp()` inside the same transaction and stores that timestamp as `occurred_at`.
 - `vc audit verify [--from EVENT_ID] [--to EVENT_ID]` recomputes the chain and reports the first break.
 - In the AWS deployment, the latest head hash is exported daily to an S3 bucket with Object Lock (compliance mode), so that truncating and rebuilding the chain is detectable.
 - Database roles cannot update or delete audit rows (§7.10 triggers and grants).

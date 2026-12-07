@@ -9,11 +9,11 @@ from uuid import uuid4
 
 from sqlalchemy import Engine, text
 
-from variance_copilot.agent.events import MemoryEvents
 from variance_copilot.agent.loop import Agent, DataInfo, Limits, RunResult
 from variance_copilot.agent.providers.factory import make_llm_provider
 from variance_copilot.agent.providers.replay import canonical_json
 from variance_copilot.agent.runs import PostgresRunStore, model_price
+from variance_copilot.audit.writer import AuditWriter, RunAudit
 from variance_copilot.config import (
     ConfigError,
     McpTransport,
@@ -75,17 +75,17 @@ async def ask_as_dev_user(question: str, user: str, settings: Settings | None = 
     principal = dev_principal(user, engine)
     provider = make_llm_provider(settings)
     model_id = settings.llm_model or ""
+    run_id = uuid4()
     agent = Agent(
         provider=provider,
         model_id=model_id,
         price=model_price(load_model_prices(), model_id),
         store=PostgresRunStore(lambda: app_transaction(engine)),
-        events=MemoryEvents(),
+        events=RunAudit(AuditWriter(lambda: app_transaction(engine)), run_id, principal.subject),
         data=read_data_info(),
         calendar=reporting_calendar(principal, engine),
         limits=Limits.from_settings(settings),
     )
-    run_id = uuid4()
     session = ToolSession(
         DATA_TOOLS,
         principal,

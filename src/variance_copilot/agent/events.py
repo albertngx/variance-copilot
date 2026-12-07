@@ -1,41 +1,37 @@
-"""Run events for the audit trail (SPEC §15.1); the hash-chained writer arrives in M5-01."""
+"""Where a run's audit events go: the hash-chained writer, or memory in tests (SPEC §15.1)."""
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Sequence
 from dataclasses import dataclass, field
-from typing import Any, Literal, Protocol
+from typing import Protocol
 
-EventType = Literal[
-    "RUN_STARTED",
-    "LLM_CALL",
-    "TOOL_CALL",
-    "FACTS_REGISTERED",
-    "VALIDATION",
-    "REPAIR_REQUESTED",
-    "RUN_COMPLETED",
-    "RUN_FAILED",
-]
+from variance_copilot.audit.events import EventPayload, EventType
+from variance_copilot.tools.facts import Fact
+
+
+class RunEvents(Protocol):
+    def emit(self, payload: EventPayload, facts: Sequence[Fact] = ()) -> None: ...
 
 
 @dataclass(frozen=True)
 class RunEvent:
-    event_type: EventType
-    payload: Mapping[str, Any]
+    payload: EventPayload
+    facts: tuple[Fact, ...] = ()
 
-
-class RunEvents(Protocol):
-    def emit(self, event_type: EventType, payload: Mapping[str, Any]) -> None: ...
+    @property
+    def event_type(self) -> EventType:
+        return self.payload.event_type
 
 
 @dataclass
 class MemoryEvents:
-    """Keeps a run's events in order; stands in for the audit writer until M5-01."""
+    """Keeps a run's events in order, for tests and runs without a database."""
 
     events: list[RunEvent] = field(default_factory=list)
 
-    def emit(self, event_type: EventType, payload: Mapping[str, Any]) -> None:
-        self.events.append(RunEvent(event_type, dict(payload)))
+    def emit(self, payload: EventPayload, facts: Sequence[Fact] = ()) -> None:
+        self.events.append(RunEvent(payload, tuple(facts)))
 
     @property
     def types(self) -> list[EventType]:

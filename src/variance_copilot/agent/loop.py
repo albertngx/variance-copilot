@@ -30,10 +30,24 @@ from variance_copilot.agent.providers.replay import canonical_json, request_payl
 from variance_copilot.agent.runs import RunEnd, RunStart, RunStatus, RunStore, cost_usd
 from variance_copilot.agent.schemas import Answer
 from variance_copilot.agent.validation import CheckedAnswer, check_answer
+from variance_copilot.audit.events import (
+    FactsRegistered,
+    LlmCall,
+    ModelRef,
+    PromptRef,
+    RegisteredFact,
+    RepairRequested,
+    RunCompleted,
+    RunFailed,
+    RunStarted,
+    Tokens,
+    ToolCalled,
+    Validation,
+)
 from variance_copilot.config import ModelPrice, Settings
 from variance_copilot.finance.reference import ReportingCalendar
 from variance_copilot.tools.context import Principal
-from variance_copilot.tools.facts import FactLedger
+from variance_copilot.tools.facts import Fact, FactLedger
 
 ANSWER_SCHEMA = Answer.model_json_schema()
 TEMPERATURE = 0.0
@@ -180,21 +194,21 @@ class Agent:
             )
         )
         self.events.emit(
-            "RUN_STARTED",
-            {
-                "kind": "QUESTION",
-                "requested_by": principal.subject,
-                "company_scope": list(scope),
-                "request": question,
-                "prompts": {
-                    p.prompt_id: {"version": p.version, "sha256": p.sha256} for p in (system, user)
+            RunStarted(
+                kind="QUESTION",
+                requested_by=principal.subject,
+                company_scope=list(scope),
+                request=question,
+                prompts={
+                    p.prompt_id: PromptRef(version=p.version, sha256=p.sha256)
+                    for p in (system, user)
                 },
-                "model": {"provider": self.provider.name, "model_id": self.model_id},
-                "configuration_sha256": _sha256(
+                model=ModelRef(provider=self.provider.name, model_id=self.model_id),
+                configuration_sha256=_sha256(
                     canonical_json({k: str(v) for k, v in asdict(self.limits).items()})
                 ),
-                "data_version": self.data.version,
-            },
+                data_version=self.data.version,
+            )
         )
         opening = [Message("system", system.text), Message("user", user.text)]
         run = _Run(self, run_id, tools, facts, opening)
@@ -234,16 +248,17 @@ class Agent:
                 output=output,
             ),
         )
+        ended = RunCompleted if result.status == "SUCCEEDED" else RunFailed
         self.events.emit(
-            "RUN_COMPLETED" if result.status == "SUCCEEDED" else "RUN_FAILED",
-            {
-                "status": result.status,
-                "output_sha256": _sha256(canonical_json(output)),
-                "turns": run.turns,
-                "tool_calls": run.tool_calls,
-                "usage": asdict(run.usage),
-                "cost_usd": str(run.cost),
-            },
+            ended(
+                status=result.status,
+                output_sha256=_sha256(canonical_json(output)),
+                turns=run.turns,
+                tool_calls=run.tool_calls,
+                usage=_tokens(run.usage),
+                cost_usd=str(run.cost),
+                error=result.error,
+            )
         )
         return result
 
@@ -318,19 +333,18 @@ class _Run:
         self.cost += cost
         request = request_payload(self.agent.model_id, messages, specs, **parameters)
         self.agent.events.emit(
-            "LLM_CALL",
-            {
-                "turn": self.turns,
-                "provider": self.agent.provider.name,
-                "model_id": self.agent.model_id,
-                "parameters": request["parameters"] | {"response_schema": "Answer"},
-                "request_sha256": request_sha256(request),
-                "response_sha256": _sha256(canonical_json(asdict(completion.message))),
-                "usage": asdict(completion.usage),
-                "cost_usd": str(cost),
-                "latency_ms": round((time.monotonic() - started) * 1000),
-                "stop_reason": completion.stop_reason,
-            },
+            LlmCall(
+                turn=self.turns,
+                provider=self.agent.provider.name,
+                model_id=self.agent.model_id,
+                parameters=request["parameters"] | {"response_schema": "Answer"},
+                request_sha256=request_sha256(request),
+                response_sha256=_sha256(canonical_json(asdict(completion.message))),
+                usage=_tokens(completion.usage),
+                cost_usd=str(cost),
+                latency_ms=round((time.monotonic() - started) * 1000),
+                stop_reason=completion.stop_reason,
+            )
         )
         if self.cost > self.limits.max_cost_usd:
             raise _RunStoppedError(
@@ -358,7 +372,7 @@ class _Run:
         cached = self.cache.get(key)
         if cached is not None:
             self.agent.events.emit(
-                "TOOL_CALL", {"tool": call.name, "arguments": call.arguments, "cached": True}
+                ToolCalled(tool=call.name, arguments=call.arguments, cached=True)
             )
             return cached
         if self.tool_calls >= self.limits.max_tool_calls:
@@ -370,27 +384,28 @@ class _Run:
         started = time.monotonic()
         result = await self.tools.call_tool(call.name, call.arguments)
         structured = result.structured_content or {}
+        rows = structured.get("rows")
         self.agent.events.emit(
-            "TOOL_CALL",
-            {
-                "tool": call.name,
-                "arguments": call.arguments,
-                "cached": False,
-                "tool_call_id": structured.get("tool_call_id"),
-                "effective_scope": structured.get("effective_scope"),
-                "warnings": structured.get("warnings", []),
-                "error": structured.get("error"),
-                "duration_ms": round((time.monotonic() - started) * 1000),
-            },
+            ToolCalled(
+                tool=call.name,
+                arguments=call.arguments,
+                cached=False,
+                tool_call_id=structured.get("tool_call_id"),
+                effective_scope=structured.get("effective_scope"),
+                warnings=structured.get("warnings", []),
+                error=structured.get("error"),
+                duration_ms=round((time.monotonic() - started) * 1000),
+                row_count=len(rows) if isinstance(rows, list) else None,
+            )
         )
-        facts = structured.get("facts") or []
+        facts = [Fact.model_validate(fact) for fact in structured.get("facts") or []]
         if facts:
             self.agent.events.emit(
-                "FACTS_REGISTERED",
-                {
-                    "tool_call_id": structured.get("tool_call_id"),
-                    "facts": {fact["fact_id"]: fact["value"] for fact in facts},
-                },
+                FactsRegistered(
+                    tool_call_id=structured["tool_call_id"],
+                    facts=[RegisteredFact.of(fact) for fact in facts],
+                ),
+                facts,
             )
         content = _tool_content(result)
         if not result.is_error:
@@ -410,16 +425,15 @@ class _Run:
         else:
             checked = check_answer(completion.message.content, self.facts, run_id=self.run_id)
         self.agent.events.emit(
-            "VALIDATION",
-            {
-                "violations": list(checked.violations),
-                "placeholders": checked.rendered.placeholders if checked.rendered else {},
-            },
+            Validation(
+                violations=list(checked.violations),
+                placeholders=dict(checked.rendered.placeholders) if checked.rendered else {},
+            )
         )
         return checked
 
     def _request_repair(self, answer: Message, violations: tuple[str, ...]) -> None:
-        self.agent.events.emit("REPAIR_REQUESTED", {"violations": list(violations)})
+        self.agent.events.emit(RepairRequested(violations=list(violations)))
         repair = self.agent.prompts.repair.render(
             violations="\n".join(f"- {violation}" for violation in violations)
         )
@@ -434,6 +448,10 @@ def _tool_content(result: types.CallToolResult) -> str:
 
 def _limit_error(message: str) -> str:
     return canonical_json({"error": {"code": LIMIT_ERROR, "message": message}}).decode()
+
+
+def _tokens(usage: Usage) -> Tokens:
+    return Tokens(input_tokens=usage.input_tokens, output_tokens=usage.output_tokens)
 
 
 def _sha256(data: bytes) -> str:

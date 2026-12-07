@@ -145,7 +145,7 @@ M3-01 (provider interface), M3-03 (replay and record), M3-04 (output schemas) an
 | `agent/loop.py` | M3-06 | `Agent.ask(question, principal, tools, facts, run_id=)` returns `RunResult`; `Limits` (§12.3), `DataInfo`, `Prompts`, `ToolClient` (the MCP client methods the loop uses) |
 | `agent/validation.py` | M3-06 | `check_answer(text, facts, run_id=)` returns `CheckedAnswer` (answer, rendered Markdown, violations) |
 | `agent/runs.py` | M3-06 | `PostgresRunStore` writes `app.run`; `cost_usd`, `model_price` (§15.5) |
-| `agent/events.py` | M3-06 | `RunEvents` protocol and `MemoryEvents`, the stand-in for the audit writer (M5-01) |
+| `agent/events.py` | M3-06, M5-01 | `RunEvents` protocol (`emit(payload, facts)`) and `MemoryEvents` for tests; the audit writer implements it |
 | `agent/ask.py` | M3-08 | `ask_as_dev_user(question, user)`: dev-user principal, tool session, in-memory MCP client, provider, price, data version |
 | `prompts/question.md` | M3-06 | User turn: the question plus scope context (`$question`, `$company_codes`, `$as_of`) |
 | `db/session.py` | M3-06 | `app_transaction(engine)`: read-write transaction as `vc_app` |
@@ -272,10 +272,10 @@ sequenceDiagram
 - **Cost:** after every call, from `config/model_prices.yaml` by `VC_LLM_MODEL`. Replayed runs report the cost of the recorded model, so a budget abort replays the same way.
 - **Wall clock:** the provider call runs in a worker thread; at the 90 s deadline the loop stops waiting for it, although the abandoned call may still finish and be billed.
 - **Run record:** `app.run` is written as `vc_app` at start (`RUNNING`) and at the end (status, tokens, cost, `output` with the answer, Markdown, violations or error). `prompt_version` is `qa@<version>` (`qa@2` since M3-10); the prompt SHA-256 values travel in `RUN_STARTED`.
-- **Events:** `RUN_STARTED` (prompt IDs, versions and SHA-256, model, configuration hash, data version), `LLM_CALL` (its `request_sha256` equals the replay cassette key), `TOOL_CALL`, `FACTS_REGISTERED`, `VALIDATION`, `REPAIR_REQUESTED`, `RUN_COMPLETED` or `RUN_FAILED`. They go to `MemoryEvents` until the hash-chained writer (M5-01) and its wiring (M5-10).
+- **Events:** `RUN_STARTED` (prompt IDs, versions and SHA-256, model, configuration hash, data version), `LLM_CALL` (its `request_sha256` equals the replay cassette key), `TOOL_CALL`, `FACTS_REGISTERED`, `VALIDATION`, `REPAIR_REQUESTED`, `RUN_COMPLETED` or `RUN_FAILED`. Each is a typed payload model (`audit/events.py`); `vc ask` writes them to the hash-chained audit trail through `RunAudit`, and `FACTS_REGISTERED` stores the call's facts in `audit.fact` in the same transaction ([08](08-review-and-audit.md#appending-an-event)). `MemoryEvents` remains for unit tests.
 - **`vc ask`:** the user comes from `config/dev_users.yaml`; the `group` claim expands to every company code in `md.company_code`. Users without a finance role or company scope are refused before any model call. `VC_MCP_TRANSPORT=http` is refused until the remote endpoint exists (M2-18).
 - **First live run (2026-11-22,** Claude Haiku 4.5, `dev` profile): `SUCCEEDED` in 2 turns and 2 tool calls, about 15,500 input and 300 output tokens, USD 0.017, 14 s. The answer was weak: the model chose period 10, which is still open, and `BUD25` instead of `BUD26`. The question context should name the last closed period and the year's budget version; M3-10 added that (below).
-- **Not yet:** deterministic fallback (M5-09), the full validators (M5-03..05), the scope classifier (M5-06), persisted audit events (M5-01, M5-10).
+- **Not yet:** deterministic fallback (M5-09), the full validators (M5-03..05), the scope classifier (M5-06), `VC_STORE_LLM_CONTENT` and MCP client identity in the audit events (M5-10).
 
 ### Thin slice (M3-10)
 

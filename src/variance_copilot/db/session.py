@@ -1,4 +1,4 @@
-"""Role-scoped transactions: RLS-limited tool queries and application writes (SPEC §7.10, §13.6)."""
+"""Role-scoped transactions: RLS-limited tool queries, application writes, audit reads."""
 
 from __future__ import annotations
 
@@ -9,6 +9,7 @@ from contextlib import contextmanager
 from sqlalchemy import Connection, Engine, text
 
 APP_ROLE = "vc_app"
+AUDITOR_ROLE = "vc_auditor"
 TOOL_READER_ROLE = "vc_tool_reader"
 DEFAULT_STATEMENT_TIMEOUT = "5s"
 COMPANY_SCOPE_SETTING = "app.company_scope"
@@ -55,4 +56,13 @@ def app_transaction(engine: Engine) -> Iterator[Connection]:
     """Read-write transaction as vc_app, the role that writes ``app``, ``review`` and ``audit``."""
     with engine.begin() as conn:
         conn.execute(text(f"SET LOCAL ROLE {APP_ROLE}"))
+        yield conn
+
+
+@contextmanager
+def auditor_transaction(engine: Engine) -> Iterator[Connection]:
+    """Read-only transaction as vc_auditor, which can read ``audit`` and nothing else."""
+    with engine.begin() as conn:
+        conn.execute(text("SET TRANSACTION READ ONLY"))
+        conn.execute(text(f"SET LOCAL ROLE {AUDITOR_ROLE}"))
         yield conn
