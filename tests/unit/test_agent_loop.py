@@ -41,6 +41,7 @@ from variance_copilot.audit.events import (
 from variance_copilot.config import ModelPrice, Role
 from variance_copilot.finance.periods import Period
 from variance_copilot.finance.reference import ReportingCalendar
+from variance_copilot.finance.variance import Magnitude
 from variance_copilot.tools.context import Principal
 from variance_copilot.tools.facts import Fact, FactKind, FactLedger, Provenance
 
@@ -156,6 +157,8 @@ class FakeTools:
             value=Decimal("-41200000"),
             unit="USD",
             label="Net sales variance",
+            favorable=False,
+            magnitude=Magnitude.DOWN,
             provenance=Provenance(
                 tool_call_id=f"tc-{number}",
                 tool=name,
@@ -470,7 +473,14 @@ async def test_events_follow_the_run_in_order() -> None:
     assert set(started.prompts) == {"qa", "question"}
     assert started.data_version == "data-v1"
     assert registered.payload.facts == [
-        RegisteredFact(fact_id="F1-1", kind="AMOUNT", value="-41200000", unit="USD")
+        RegisteredFact(
+            fact_id="F1-1",
+            kind="AMOUNT",
+            value="-41200000",
+            unit="USD",
+            favorable=False,
+            magnitude="DOWN",
+        )
     ]
     assert registered.facts == (run.tools.ledger.get("F1-1"),)
 

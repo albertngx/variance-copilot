@@ -5,7 +5,7 @@
 | **Source** | [SPEC.md](SPEC.md) v1.1 (section references are `§n`) |
 | **Decisions** | [ADR-009](docs/adr/0009-mcp-tool-layer.md) MCP tool layer; [ADR-011](docs/adr/0011-reject-identity-in-tool-arguments.md) identity fields in tool arguments rejected; [ADR-012](docs/adr/0012-bedrock-haiku-default-model.md) Bedrock with Claude Haiku 5.5; [ADR-014](docs/adr/0014-audit-hash-fields.md) audit hash fields |
 | **Structure** | One epic per milestone (§28.1); tasks are `M<epic>-<nn>` |
-| **Last updated** | 2026-11-29 (M3-10; M5-01, M5-02, ADR-014) |
+| **Last updated** | 2026-12-07 (M5-03) |
 
 ## How to read this
 
@@ -603,9 +603,9 @@ M0-01..06 → M1-01..06 → M1-07..10 → M1-11..15 (ci profile) → M1-17
 #### M5-03 Numeric grounding validator
 - **Spec:** §13.2 · **Priority:** Must · **Size:** M · **Depends on:** M3-07
 - **Acceptance criteria**
-  - [ ] Rejects any raw numeral outside placeholders except the §13.2 allowlist (years, periods, ranges, dates, codes, document refs, policy refs).
-  - [ ] Every placeholder resolves to a fact in the same run; modifier fits the kind; `impact_fact_id` is a variance fact.
-  - [ ] Table-driven tests for each allowlist pattern and known false-positive traps (e.g. "Q3", "IFRS 15", "RES-200MCG-1").
+  - [x] Rejects any raw numeral outside placeholders except the §13.2 allowlist (years, periods, ranges, dates, codes, document refs, policy refs).
+  - [x] Every placeholder resolves to a fact in the same run; modifier fits the kind; `impact_fact_id` is a variance fact.
+  - [x] Table-driven tests for each allowlist pattern and known false-positive traps (e.g. "Q3", "IFRS 15", "RES-200MCG-1").
 
 #### M5-04 Direction consistency check
 - **Spec:** §13.3 · **Priority:** Must · **Size:** M · **Depends on:** M5-03
