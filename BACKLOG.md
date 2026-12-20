@@ -3,9 +3,9 @@
 | | |
 | --- | --- |
 | **Source** | [SPEC.md](SPEC.md) v1.1 (section references are `§n`) |
-| **Decisions** | [ADR-009](docs/adr/0009-mcp-tool-layer.md) MCP tool layer; [ADR-011](docs/adr/0011-reject-identity-in-tool-arguments.md) identity fields in tool arguments rejected; [ADR-012](docs/adr/0012-bedrock-haiku-default-model.md) Bedrock with Claude Haiku 5.5; [ADR-014](docs/adr/0014-audit-hash-fields.md) audit hash fields |
+| **Decisions** | [ADR-009](docs/adr/0009-mcp-tool-layer.md) MCP tool layer; [ADR-011](docs/adr/0011-reject-identity-in-tool-arguments.md) identity fields in tool arguments rejected; [ADR-012](docs/adr/0012-bedrock-haiku-default-model.md) Bedrock with Claude Haiku 5.5; [ADR-014](docs/adr/0014-audit-hash-fields.md) audit hash fields; [ADR-015](docs/adr/0015-llm-content-in-audit.md) full LLM content in audit |
 | **Structure** | One epic per milestone (§28.1); tasks are `M<epic>-<nn>` |
-| **Last updated** | 2026-12-07 (M5-03) |
+| **Last updated** | 2026-12-20 (M5-04, M5-10) |
 
 ## How to read this
 
@@ -610,8 +610,8 @@ M0-01..06 → M1-01..06 → M1-07..10 → M1-11..15 (ci profile) → M1-17
 #### M5-04 Direction consistency check
 - **Spec:** §13.3 · **Priority:** Must · **Size:** M · **Depends on:** M5-03
 - **Acceptance criteria**
-  - [ ] Nearest direction word within six tokens checked against `favorable` / `magnitude` per the lexicon.
-  - [ ] "R&D costs were {{X|abs}} above budget" passes for an unfavourable `UP` fact; "sales were {{X|abs}} above budget" fails for a `DOWN` fact.
+  - [x] Nearest direction word within six tokens checked against `favorable` / `magnitude` per the lexicon.
+  - [x] "R&D costs were {{X|abs}} above budget" passes for an unfavourable `UP` fact; "sales were {{X|abs}} above budget" fails for a `DOWN` fact.
 
 #### M5-05 Citation validator
 - **Spec:** §13.4 · **Priority:** Must · **Size:** S · **Depends on:** M4-08
@@ -648,10 +648,10 @@ M0-01..06 → M1-01..06 → M1-07..10 → M1-11..15 (ci profile) → M1-17
 #### M5-10 Audit wiring across the run
 - **Spec:** §15.1, §15.3 · **Priority:** Must · **Size:** M · **Depends on:** M5-01, M3-06
 - **Acceptance criteria**
-  - [ ] Every run emits `RUN_STARTED` … `RUN_COMPLETED`/`RUN_FAILED` with the payloads in §15.1.
-  - [ ] `VC_STORE_LLM_CONTENT` controls full content; hashes always stored.
-  - [ ] Questions appear in audit only, never in application logs.
-  - [ ] `TOOL_CALL` events carry the MCP session and client identity for every call, internal or remote.
+  - [x] Every run emits `RUN_STARTED` … `RUN_COMPLETED`/`RUN_FAILED` with the payloads in §15.1.
+  - [x] `VC_STORE_LLM_CONTENT` controls full content; hashes always stored.
+  - [x] Questions appear in audit only, never in application logs.
+  - [x] `TOOL_CALL` events carry the MCP session and client identity for every call, internal or remote.
 
 #### M5-11 Observability
 - **Spec:** §15.4 · **Priority:** Should · **Size:** M · **Depends on:** M3-06
@@ -881,7 +881,7 @@ M0-01..06 → M1-01..06 → M1-07..10 → M1-11..15 (ci profile) → M1-17
 | OD-1 Default model | M3-02 (decided: ADR-012) |
 | OD-2 Embedding model | M4-06 |
 | OD-3 Sync vs async questions | M6-04 |
-| OD-4 LLM content in production audit | M5-10 |
+| OD-4 LLM content in production audit | M5-10 (decided: ADR-015) |
 | OD-5 Cross-encoder reranking | After M7 baseline (not scheduled) |
 | OD-6 CDK vs Terraform | M8-04 |
 

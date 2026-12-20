@@ -84,11 +84,13 @@ class ToolSession:
         materiality: MaterialityConfig,
         *,
         run_id: UUID | None = None,
+        session_id: str | None = None,
         timeout: float = TOOL_TIMEOUT_SECONDS,
     ) -> None:
         self.registry = registry
         self.principal = principal
         self.run_id = run_id or uuid4()
+        self.session_id = session_id or uuid4().hex
         self.ledger = FactLedger()
         self._transactions = transactions
         self._materiality = materiality

@@ -33,6 +33,7 @@ from variance_copilot.agent.validation import CheckedAnswer, check_answer
 from variance_copilot.audit.events import (
     FactsRegistered,
     LlmCall,
+    McpCaller,
     ModelRef,
     PromptRef,
     RegisteredFact,
@@ -46,6 +47,7 @@ from variance_copilot.audit.events import (
 )
 from variance_copilot.config import ModelPrice, Settings
 from variance_copilot.finance.reference import ReportingCalendar
+from variance_copilot.mcp.server import CALLER_META
 from variance_copilot.tools.context import Principal
 from variance_copilot.tools.facts import Fact, FactLedger
 
@@ -158,6 +160,7 @@ class Agent:
     calendar: ReportingCalendar
     limits: Limits = Limits()
     prompts: Prompts = field(default_factory=Prompts.load)
+    store_llm_content: bool = False
 
     async def ask(
         self,
@@ -274,7 +277,7 @@ class _Run:
     tool_calls: int = 0
     usage: Usage = field(default_factory=lambda: Usage(0, 0))
     cost: Decimal = Decimal(0)
-    cache: dict[str, str] = field(default_factory=dict)
+    cache: dict[str, tuple[str, McpCaller]] = field(default_factory=dict)
 
     @property
     def limits(self) -> Limits:
@@ -332,6 +335,8 @@ class _Run:
         )
         self.cost += cost
         request = request_payload(self.agent.model_id, messages, specs, **parameters)
+        response = asdict(completion.message)
+        content = {"request": request, "response": response}
         self.agent.events.emit(
             LlmCall(
                 turn=self.turns,
@@ -339,11 +344,12 @@ class _Run:
                 model_id=self.agent.model_id,
                 parameters=request["parameters"] | {"response_schema": "Answer"},
                 request_sha256=request_sha256(request),
-                response_sha256=_sha256(canonical_json(asdict(completion.message))),
+                response_sha256=_sha256(canonical_json(response)),
                 usage=_tokens(completion.usage),
                 cost_usd=str(cost),
                 latency_ms=round((time.monotonic() - started) * 1000),
                 stop_reason=completion.stop_reason,
+                content=content if self.agent.store_llm_content else None,
             )
         )
         if self.cost > self.limits.max_cost_usd:
@@ -371,10 +377,11 @@ class _Run:
         key = canonical_json([call.name, call.arguments, self.agent.data.version]).decode()
         cached = self.cache.get(key)
         if cached is not None:
+            content, caller = cached
             self.agent.events.emit(
-                ToolCalled(tool=call.name, arguments=call.arguments, cached=True)
+                ToolCalled(tool=call.name, arguments=call.arguments, cached=True, caller=caller)
             )
-            return cached
+            return content
         if self.tool_calls >= self.limits.max_tool_calls:
             return _limit_error(
                 f"this run's limit of {self.limits.max_tool_calls} tool calls is reached; "
@@ -385,11 +392,13 @@ class _Run:
         result = await self.tools.call_tool(call.name, call.arguments)
         structured = result.structured_content or {}
         rows = structured.get("rows")
+        caller = McpCaller.model_validate((result.meta or {}).get(CALLER_META))
         self.agent.events.emit(
             ToolCalled(
                 tool=call.name,
                 arguments=call.arguments,
                 cached=False,
+                caller=caller,
                 tool_call_id=structured.get("tool_call_id"),
                 effective_scope=structured.get("effective_scope"),
                 warnings=structured.get("warnings", []),
@@ -409,7 +418,7 @@ class _Run:
             )
         content = _tool_content(result)
         if not result.is_error:
-            self.cache[key] = content
+            self.cache[key] = (content, caller)
         return content
 
     def _check(self, completion: Completion) -> CheckedAnswer:
@@ -421,11 +430,13 @@ class _Run:
                     f"the answer was cut off at {self.limits.max_output_tokens} output tokens; "
                     "return a shorter answer",
                 ),
+                {"schema": False},
             )
         else:
             checked = check_answer(completion.message.content, self.facts, run_id=self.run_id)
         self.agent.events.emit(
             Validation(
+                rules=checked.rules,
                 violations=list(checked.violations),
                 placeholders=dict(checked.rendered.placeholders) if checked.rendered else {},
             )

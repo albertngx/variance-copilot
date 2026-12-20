@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from uuid import UUID
 
 from pydantic import ValidationError
@@ -11,6 +11,7 @@ from pydantic_core import ErrorDetails
 
 from variance_copilot.agent.renderer import CitedChunk, RenderedAnswer, RenderError, render_answer
 from variance_copilot.agent.schemas import Answer
+from variance_copilot.guardrails.direction import direction_violations
 from variance_copilot.guardrails.grounding import grounding_violations
 from variance_copilot.tools.facts import FactLedger
 
@@ -20,6 +21,7 @@ class CheckedAnswer:
     answer: Answer | None
     rendered: RenderedAnswer | None
     violations: tuple[str, ...]
+    rules: dict[str, bool] = field(default_factory=dict)
 
 
 def check_answer(
@@ -29,20 +31,27 @@ def check_answer(
     run_id: UUID,
     citations: Mapping[str, CitedChunk] | None = None,
 ) -> CheckedAnswer:
-    """Parse the answer, check grounding and citations, then render it."""
+    """Parse the answer, check grounding, direction and citations, then render it."""
     try:
         answer = Answer.model_validate_json(text)
     except ValidationError as exc:
-        return CheckedAnswer(None, None, tuple(_schema_violation(e) for e in exc.errors()))
+        violations = tuple(_schema_violation(e) for e in exc.errors())
+        return CheckedAnswer(None, None, violations, {"schema": False})
     chunks = citations or {}
-    violations = grounding_violations(answer, facts) + _citation_violations(answer, facts, chunks)
+    results = {
+        "grounding": grounding_violations(answer, facts),
+        "direction": direction_violations(answer, facts),
+        "citations": _citation_violations(answer, facts, chunks),
+    }
+    rules = {"schema": True} | {rule: not found for rule, found in results.items()}
+    violations = tuple(v for found in results.values() for v in found)
     if violations:
-        return CheckedAnswer(answer, None, tuple(violations))
+        return CheckedAnswer(answer, None, violations, rules)
     try:
         rendered = render_answer(answer, facts, run_id=run_id, citations=chunks)
     except RenderError as exc:
-        return CheckedAnswer(answer, None, (str(exc),))
-    return CheckedAnswer(answer, rendered, ())
+        return CheckedAnswer(answer, None, (str(exc),), rules | {"render": False})
+    return CheckedAnswer(answer, rendered, (), rules | {"render": True})
 
 
 def _schema_violation(error: ErrorDetails) -> str:

@@ -128,6 +128,51 @@ def test_an_unclosed_placeholder_fails_at_rendering() -> None:
     ]
 
 
+def test_a_contradicting_direction_word_is_a_violation() -> None:
+    assert violations(answer(headline="US10 net sales were {{F1-1|abs}} above budget.")) == [
+        'headline: "above" does not fit {{F1-1|abs}}: F1-1 is a decrease; '
+        'use a word such as "below" or "lower"'
+    ]
+
+
+@pytest.mark.parametrize(
+    ("text", "rules"),
+    [
+        (
+            answer(),
+            {
+                "schema": True,
+                "grounding": True,
+                "direction": True,
+                "citations": True,
+                "render": True,
+            },
+        ),
+        ("not json", {"schema": False}),
+        (
+            answer(headline="Sales were {{F1-1|abs}} above budget by 5%."),
+            {"schema": True, "grounding": False, "direction": False, "citations": True},
+        ),
+        (
+            answer(citation_ids=["POL-001#3"]),
+            {"schema": True, "grounding": True, "direction": True, "citations": False},
+        ),
+        (
+            answer(headline="Sales fell {{F1-1|abs."),
+            {
+                "schema": True,
+                "grounding": True,
+                "direction": True,
+                "citations": True,
+                "render": False,
+            },
+        ),
+    ],
+)
+def test_each_rule_reports_its_result(text: str, rules: dict[str, bool]) -> None:
+    assert check_answer(text, LEDGER, run_id=uuid4()).rules == rules
+
+
 # --- Cost ------------------------------------------------------------------
 
 

@@ -1,6 +1,6 @@
 # 08 Review and audit
 
-**Status:** Partial · **Spec:** §14, §15 · **Backlog:** M5-01, M5-02, M5-10, M6-06 · **Decisions:** [ADR-005](../docs/adr/0005-hash-chained-audit.md), [ADR-014](../docs/adr/0014-audit-hash-fields.md)
+**Status:** Partial · **Spec:** §14, §15 · **Backlog:** M5-01, M5-02, M5-10, M6-06 · **Decisions:** [ADR-005](../docs/adr/0005-hash-chained-audit.md), [ADR-014](../docs/adr/0014-audit-hash-fields.md), [ADR-015](../docs/adr/0015-llm-content-in-audit.md)
 
 ## Review workflow
 
@@ -70,7 +70,7 @@ flowchart LR
 
 ### Built so far
 
-The hash-chained writer (M5-01), `vc audit verify` (M5-02) and fact persistence (the last M2-10 criterion) on branch `e5-audit-writer`. `vc ask` writes every run event to the chain. The review workflow (M6-06), `VC_STORE_LLM_CONTENT` and MCP client identity on `TOOL_CALL` (M5-10), and head anchoring (M8-06) are not built. OD-4 stays open until M5-10.
+The hash-chained writer (M5-01), `vc audit verify` (M5-02) and fact persistence (the last M2-10 criterion) on branch `e5-audit-writer`. `vc ask` writes every run event to the chain. The run wiring (M5-10) followed on branch `e5-direction-audit-wiring`: full LLM content behind `VC_STORE_LLM_CONTENT`, the MCP caller on every `TOOL_CALL`, rule results on `VALIDATION` and the logging controls ([below](#run-wiring-m5-10)); OD-4 is settled by ADR-015. The review workflow (M6-06) and head anchoring (M8-06) are not built.
 
 | Module | Task | Contents |
 | --- | --- | --- |
@@ -81,6 +81,9 @@ The hash-chained writer (M5-01), `vc audit verify` (M5-02) and fact persistence 
 | `agent/events.py` | M5-01 | `RunEvents` protocol (`emit(payload, facts)`) and `MemoryEvents` for unit tests |
 | `db/session.py` | M5-02 | `auditor_transaction(engine)`: read-only as `vc_auditor` |
 | `cli.py` | M5-02 | `vc audit verify [--from ID] [--to ID]`; exit 1 on a break |
+| `audit/events.py` | M5-10 | `McpCaller` (session ID, transport, client name and version) on `ToolCalled.caller`; `LlmCall.content` |
+| `mcp/server.py` | M5-10 | `caller_of(ctx, session)` and `CALLER_META`: the server stamps the caller on every tool result's `_meta` |
+| `agent/loop.py` | M5-10 | Records `caller` on `TOOL_CALL` (cached calls reuse the original call's), `content` on `LLM_CALL` when `store_llm_content` is on, `rules` on `VALIDATION` |
 
 ### Appending an event
 
@@ -131,8 +134,37 @@ flowchart TD
 
 `vc ask` replayed the three thin-slice questions against a local database seeded with the `ci` profile: 45 events (14, 18 and 13 per run), 232, 272 and 397 facts, chain intact. Editing one event's payload with the trigger disabled made `vc audit verify` report the break at that event and exit 1; `--from` the next event still verified; restoring the payload restored the same head hash.
 
+### Run wiring (M5-10)
+
+A run's events, with what each now carries:
+
+```mermaid
+sequenceDiagram
+  participant A as Agent loop
+  participant P as LLM provider
+  participant S as MCP server
+  participant W as Audit chain
+  A->>W: RUN_STARTED (question, scope, prompts, model, config hash, data version)
+  A->>P: request
+  P-->>A: response
+  A->>W: LLM_CALL (hashes, usage, cost; content = {request, response} if VC_STORE_LLM_CONTENT)
+  A->>S: tools/call
+  S-->>A: result + _meta["variance-copilot/caller"]
+  A->>W: TOOL_CALL (arguments, scope, warnings, caller)
+  A->>W: FACTS_REGISTERED (+ audit.fact rows)
+  A->>W: VALIDATION (rules, violations, placeholders)
+  A->>W: RUN_COMPLETED or RUN_FAILED (status, output hash, totals)
+```
+
+- **Full LLM content (ADR-015).** `content.request` is the exact object behind `request_sha256` (model, messages, tool definitions, parameters with the full response schema) and `content.response` the exact object behind `response_sha256`, so the stored content proves itself against its hashes (tested). The `Agent` defaults to not storing it; `vc ask` passes `VC_STORE_LLM_CONTENT`, which defaults to `true`. The content repeats the tool definitions on every call, tens of kilobytes each.
+- **MCP caller on every `TOOL_CALL`.** The server builds it from the connection, never from the request: the session ID from the `ToolSession` (a fresh UUID per session; the remote endpoint can pass its own), `memory` or `http` from whether an HTTP request is attached, and the client name and version from the client's `initialize` parameters or its 2026-07-28 `_meta` client info. It returns this in the result's `_meta` under `variance-copilot/caller`, and the loop copies it into `TOOL_CALL`; a caller claimed in the request's `_meta` is ignored (tested). The in-process client identifies itself as `variance-copilot-orchestrator` with the package version. `caller` is a required field, so a tool result without it fails the run instead of writing an anonymous event. A cache hit reuses the caller of the call it repeats.
+- **Remote sessions (M2-18)** will reuse `caller_of`; there the server has to write `TOOL_CALL` and `FACTS_REGISTERED` itself, since no agent loop sits in between, and the OAuth client ID belongs in the caller.
+- **Questions stay out of logs.** Nothing in the run path logs the question; the loop is tested at DEBUG level, including a crash, with no record containing it. The CLI pins `pretty_exceptions_show_locals=False` (already Typer's default) so a crash never prints the question as a local variable, and a security test crashes `vc ask` against an unreachable database and checks stderr. M5-11 must keep `botocore` and `urllib3` below DEBUG when it applies `VC_LOG_LEVEL`, since botocore logs request bodies at DEBUG.
+- **Validation rule results** follow [06](06-guardrails.md#m5-04-direction-consistency-built-branch-e5-direction-audit-wiring): `schema`, `grounding`, `direction`, `citations`, `render`.
+
 ### Decisions and deviations
 
 - [ADR-014](../docs/adr/0014-audit-hash-fields.md): the hashed fields and their text form; SPEC §15.2 amended.
+- [ADR-015](../docs/adr/0015-llm-content-in-audit.md): full LLM content stored by default in every environment (OD-4); SPEC §15.1, §15.3 and §30 amended.
 - JCS comes from `rfc8785` (Trail of Bits), not a hand-written canonicaliser.
 - The coverage gate is enforced from this branch on (`enforce = true`): unit tests alone give 87.5% overall and 96.2% for finance.

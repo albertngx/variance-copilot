@@ -75,6 +75,7 @@ flowchart LR
 | 2026-11-22 | [ADR-013](../docs/adr/0013-sequential-tool-calls.md) | A turn's tool calls run one after another in the model's order, at most four per turn | 05 |
 | 2026-11-29 | [ADR-012](../docs/adr/0012-bedrock-haiku-default-model.md) (update) | The thin slice is recorded on Claude Haiku 4.5; moving to Haiku 5.5 is a constant and `make record` | 05, 09 |
 | 2026-11-29 | [ADR-014](../docs/adr/0014-audit-hash-fields.md) | The audit hash covers the event's content fields; `event_id` is assigned by the database and not hashed | 08 |
+| 2026-12-20 | [ADR-015](../docs/adr/0015-llm-content-in-audit.md) | Full LLM request and response content is stored in audit by default in every environment (OD-4) | 08 |
 
 ## Conventions
 

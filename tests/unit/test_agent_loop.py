@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import hashlib
 import json
+import logging
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -29,19 +31,24 @@ from variance_copilot.agent.providers.base import (
     ToolSpec,
     Usage,
 )
+from variance_copilot.agent.providers.replay import canonical_json, request_sha256
 from variance_copilot.agent.runs import RunEnd, RunStart
 from variance_copilot.audit.events import (
     FactsRegistered,
+    LlmCall,
+    McpCaller,
     PromptRef,
     RegisteredFact,
     RunFailed,
     RunStarted,
     ToolCalled,
+    Validation,
 )
 from variance_copilot.config import ModelPrice, Role
 from variance_copilot.finance.periods import Period
 from variance_copilot.finance.reference import ReportingCalendar
 from variance_copilot.finance.variance import Magnitude
+from variance_copilot.mcp.server import CALLER_META
 from variance_copilot.tools.context import Principal
 from variance_copilot.tools.facts import Fact, FactKind, FactLedger, Provenance
 
@@ -54,6 +61,7 @@ USAGE = Usage(input_tokens=1000, output_tokens=100)
 CALL_COST = Decimal("0.0015")
 COMPARE_SCHEMA = {"type": "object", "properties": {"company_code": {"type": "string"}}}
 DATA = DataInfo(version="data-v1", as_of="2026-10-09")
+CALLER = McpCaller(session_id="s-1", transport="memory", client_name="test", client_version="1")
 CALENDAR = ReportingCalendar(Period(2026, 9), "BUD26", "FC226")
 
 type Step = Completion | Callable[[list[Message]], Completion]
@@ -174,7 +182,9 @@ class FakeTools:
             "facts": [fact.model_dump(mode="json")],
         }
         return types.CallToolResult(
-            content=[types.TextContent(text="1 fact")], structured_content=structured
+            content=[types.TextContent(text="1 fact")],
+            structured_content=structured,
+            meta={CALLER_META: CALLER.model_dump()},
         )
 
 
@@ -199,6 +209,7 @@ class Harness:
     limits: Limits = field(default_factory=Limits)
     price: ModelPrice = PRICE
     calendar: ReportingCalendar = CALENDAR
+    store_llm_content: bool = False
 
     async def ask(self, question: str = "Why are US10 net sales below budget?") -> RunResult:
         agent = Agent(
@@ -210,6 +221,7 @@ class Harness:
             data=DATA,
             calendar=self.calendar,
             limits=self.limits,
+            store_llm_content=self.store_llm_content,
         )
         return await agent.ask(question, ANALYST_US, self.tools, self.tools.ledger, run_id=uuid4())
 
@@ -507,3 +519,85 @@ async def test_an_unexpected_error_still_closes_the_run_record() -> None:
     assert run.store.finished[0][1].status == "FAILED"
     assert run.store.finished[0][1].output["error"] == "internal error: RuntimeError"
     assert run.events.types[-1] == "RUN_FAILED"
+
+
+def payloads[P](run: Harness, kind: type[P]) -> list[P]:
+    return [e.payload for e in run.events.events if isinstance(e.payload, kind)]
+
+
+async def test_llm_content_is_stored_only_when_enabled() -> None:
+    off = harness(tools(US10), completion(answer()))
+    on = harness(tools(US10), completion(answer()), store_llm_content=True)
+
+    await off.ask()
+    await on.ask()
+
+    assert [call.content for call in payloads(off, LlmCall)] == [None, None]
+    calls = payloads(on, LlmCall)
+    assert [call.content is not None for call in calls] == [True, True]
+    for call, sent in zip(calls, payloads(off, LlmCall), strict=True):
+        assert (call.request_sha256, call.response_sha256) == (
+            sent.request_sha256,
+            sent.response_sha256,
+        )
+
+
+async def test_stored_llm_content_reproduces_its_hashes() -> None:
+    run = harness(tools(US10), completion(answer()), store_llm_content=True)
+
+    await run.ask("Why are US10 net sales below budget?")
+
+    first, last = payloads(run, LlmCall)
+    for call in (first, last):
+        assert call.content is not None
+        assert request_sha256(call.content["request"]) == call.request_sha256
+        response = hashlib.sha256(canonical_json(call.content["response"])).hexdigest()
+        assert response == call.response_sha256
+    assert (
+        "Why are US10 net sales below budget?" in first.content["request"]["messages"][1]["content"]
+    )
+    assert json.loads(last.content["response"]["content"])["headline"].startswith("US10")
+
+
+async def test_every_tool_call_event_names_the_mcp_session_and_client() -> None:
+    run = harness(tools(US10), tools(US10), completion(answer()))
+
+    await run.ask()
+
+    called = payloads(run, ToolCalled)
+    assert [(c.cached, c.caller) for c in called] == [(False, CALLER), (True, CALLER)]
+
+
+async def test_validation_events_record_each_rule() -> None:
+    contradicting = answer().replace("below budget", "above budget")
+    run = harness(tools(US10), completion(contradicting), completion(answer()))
+
+    await run.ask()
+
+    first, second = payloads(run, Validation)
+    assert first.rules == {"schema": True, "grounding": True, "direction": False, "citations": True}
+    assert second.rules == first.rules | {"direction": True, "render": True}
+
+
+async def test_a_cut_off_answer_fails_the_schema_rule() -> None:
+    run = harness(completion("{", stop="max_tokens"))
+
+    await run.ask()
+
+    assert payloads(run, Validation)[0].rules == {"schema": False}
+
+
+async def test_the_question_never_reaches_application_logs(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    question = "Why did the Zephyr launch miss its plan in Lisbon?"
+    caplog.set_level(logging.DEBUG)
+
+    await harness(tools(US10), completion(answer())).ask(question)
+    await harness(tools(US10), completion("not json")).ask(question)
+    failing = harness(tools(US10), tools=FakeTools(fail_with=RuntimeError("closed")))
+    with pytest.raises(RuntimeError):
+        await failing.ask(question)
+
+    logged = [f"{r.getMessage()} {r.exc_text or ''}" for r in caplog.records]
+    assert not [line for line in logged if "Zephyr" in line]

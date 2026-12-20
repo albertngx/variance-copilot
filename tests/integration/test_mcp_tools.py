@@ -6,8 +6,10 @@ from typing import Any
 import pytest
 from sqlalchemy import Connection
 
+from variance_copilot import __version__
 from variance_copilot.config import Role
 from variance_copilot.mcp.client import open_tool_client
+from variance_copilot.mcp.server import CALLER_META
 from variance_copilot.tools.context import Principal
 from variance_copilot.tools.session import ToolSession
 
@@ -63,3 +65,27 @@ async def test_every_data_tool_returns_what_its_output_schema_declares(
         "get_pnl",
         "journal_lines",
     }
+
+
+@pytest.mark.parametrize("mode", ["auto", "legacy"])
+async def test_every_result_names_the_session_and_the_client_the_server_saw(
+    ci_ledger: Connection, tool_session: Sessions, mode: str
+) -> None:
+    session = tool_session(ci_ledger, ANALYST_US)
+    spoofed = {CALLER_META: {"session_id": "other", "transport": "http", "client_name": "x"}}
+
+    async with open_tool_client(session, mode=mode) as client:
+        plain = await client.call_tool("get_period_status", CALLS["get_period_status"])
+        claimed = await client.call_tool(
+            "get_period_status", CALLS["get_period_status"], meta=spoofed
+        )
+
+    expected = {
+        "session_id": session.session_id,
+        "transport": "memory",
+        "client_name": "variance-copilot-orchestrator",
+        "client_version": __version__,
+    }
+    for result in (plain, claimed):
+        assert result.meta is not None
+        assert result.meta[CALLER_META] == expected
