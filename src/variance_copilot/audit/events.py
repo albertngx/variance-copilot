@@ -92,11 +92,21 @@ class LlmCall(EventPayload):
     content: dict[str, Any] | None = None
 
 
+class McpCaller(_Model):
+    """The MCP session a tool call came through and the client the server saw on it."""
+
+    session_id: str
+    transport: str
+    client_name: str | None = None
+    client_version: str | None = None
+
+
 class ToolCalled(EventPayload):
     event_type: ClassVar[EventType] = "TOOL_CALL"
     tool: str
     arguments: dict[str, Any]
     cached: bool
+    caller: McpCaller
     tool_call_id: str | None = None
     effective_scope: dict[str, Any] | None = None
     warnings: list[str] = []

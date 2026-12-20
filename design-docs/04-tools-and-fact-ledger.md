@@ -174,8 +174,8 @@ M2-10 (fact ledger, without persistence), M2-11 (tool framework), M2-12 (data to
 | `tools/measure.py` | M2-12 | `get_pnl`, `compare` |
 | `tools/evidence.py` | M2-12 | `journal_lines` |
 | `tools/catalog.py` | M2-12 | `DATA_TOOLS`, the registry with the public names and descriptions |
-| `mcp/server.py` | M2-17 | `build_server(registry, resolve_session)`, `tool_definition`, `call_result`, `INSTRUCTIONS` |
-| `mcp/client.py` | M2-17 | `open_tool_client(session)`: a connected `mcp.Client` bound to one run's session |
+| `mcp/server.py` | M2-17, M5-10 | `build_server(registry, resolve_session)`, `tool_definition`, `call_result`, `INSTRUCTIONS`; `caller_of` stamps the session and client on each result's `_meta` ([08](08-review-and-audit.md#run-wiring-m5-10)) |
+| `mcp/client.py` | M2-17, M5-10 | `open_tool_client(session)`: a connected `mcp.Client` bound to one run's session, introducing itself as `variance-copilot-orchestrator` |
 | `mcp/summary.py` | M2-17 | The one-line text summary that goes with each structured result |
 | `tests/contract/snapshots/mcp_tools_list.json` | M2-15 | The reviewed `tools/list` contract: server name, instructions, every tool |
 

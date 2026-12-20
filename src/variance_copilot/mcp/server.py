@@ -10,11 +10,14 @@ from mcp import types
 from mcp.server import Server
 from mcp.server.context import ServerRequestContext
 
+from variance_copilot.audit.events import McpCaller
+from variance_copilot.config import McpTransport
 from variance_copilot.mcp.summary import summarize
 from variance_copilot.tools.results import ToolErrorResult, ToolResult
 from variance_copilot.tools.session import Tool, ToolRegistry, ToolSession
 
 SERVER_NAME = "variance-copilot"
+CALLER_META = "variance-copilot/caller"
 INSTRUCTIONS = (
     "Read-only finance analysis tools for Variance Copilot. Every number is returned as a fact "
     "with an ID, value, unit and label; refer to figures by fact ID and report the effective "
@@ -39,12 +42,27 @@ def tool_definition(tool: Tool[Any, Any]) -> types.Tool:
     )
 
 
-def call_result(tool: str, result: ToolResult | ToolErrorResult) -> types.CallToolResult:
+def call_result(
+    tool: str, result: ToolResult | ToolErrorResult, caller: McpCaller
+) -> types.CallToolResult:
     """Structured content plus a summary line; a tool error is a result, not a protocol error."""
     return types.CallToolResult(
         content=[types.TextContent(text=summarize(tool, result))],
         structured_content=result.model_dump(mode="json"),
         is_error=isinstance(result, ToolErrorResult),
+        meta={CALLER_META: caller.model_dump(mode="json")},
+    )
+
+
+def caller_of(ctx: RequestContext, session: ToolSession) -> McpCaller:
+    """The session and the client identity the server saw, never what the request claims."""
+    params = ctx.session.client_params
+    client = params.client_info if params else None
+    return McpCaller(
+        session_id=session.session_id,
+        transport=McpTransport.MEMORY if ctx.request is None else McpTransport.HTTP,
+        client_name=client.name if client else None,
+        client_version=client.version if client else None,
     )
 
 
@@ -62,7 +80,7 @@ def build_server(registry: ToolRegistry, resolve_session: SessionResolver) -> Se
     ) -> types.CallToolResult:
         session = resolve_session(ctx)
         result = await to_thread.run_sync(session.call, params.name, params.arguments or {})
-        return call_result(params.name, result)
+        return call_result(params.name, result, caller_of(ctx, session))
 
     return Server(
         SERVER_NAME, instructions=INSTRUCTIONS, on_list_tools=list_tools, on_call_tool=call_tool

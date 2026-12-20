@@ -85,6 +85,7 @@ async def ask_as_dev_user(question: str, user: str, settings: Settings | None = 
         data=read_data_info(),
         calendar=reporting_calendar(principal, engine),
         limits=Limits.from_settings(settings),
+        store_llm_content=settings.store_llm_content,
     )
     session = ToolSession(
         DATA_TOOLS,

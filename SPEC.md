@@ -3,10 +3,10 @@
 | | |
 | --- | --- |
 | **Document** | `SPEC.md` (repository seed and source of truth) |
-| **Version** | 1.5 (ADR-014: hashed fields of an audit event) |
+| **Version** | 1.6 (ADR-015: full LLM content in the audit trail) |
 | **Owner** | Albert Navarro |
 | **Status** | Approved for implementation |
-| **Last updated** | 2026-11-29 |
+| **Last updated** | 2026-12-20 |
 
 Normative keywords **MUST**, **MUST NOT**, **SHOULD** and **MAY** follow RFC 2119. Anything that deviates from this document is recorded as an Architecture Decision Record (ADR) under `docs/adr/` and this file is updated in the same pull request.
 
@@ -1992,8 +1992,8 @@ For each sentence containing a variance placeholder, the nearest direction word 
 
 | Words | Must match |
 | --- | --- |
-| favourable, better, tailwind, beat, ahead of | `favorable = true` |
-| unfavourable, adverse, worse, headwind, shortfall, behind | `favorable = false` |
+| favourable (favorable), better, tailwind, beat, ahead of | `favorable = true` |
+| unfavourable (unfavorable), adverse, worse, headwind, shortfall, behind | `favorable = false` |
 | above, higher, increase, increased, up, exceeded, more | `magnitude = UP` |
 | below, lower, decrease, decreased, down, less, short of | `magnitude = DOWN` |
 
@@ -2071,11 +2071,11 @@ Every significant action writes one row to `audit.event`. Run-scoped events shar
 | --- | --- |
 | `RUN_STARTED` | kind, requester, company scope, request, prompt ID and SHA-256, model, configuration hash, data version |
 | `SCOPE_CLASSIFIED` | label, method (rules or model), rationale |
-| `LLM_CALL` | provider, model ID, parameters, request SHA-256, response SHA-256, token usage, cost, latency, stop reason; full content if `VC_STORE_LLM_CONTENT=true` |
-| `TOOL_CALL` | tool, arguments, effective scope, warnings, duration, row count, error |
+| `LLM_CALL` | provider, model ID, parameters, request SHA-256, response SHA-256, token usage, cost, latency, stop reason; full content if `VC_STORE_LLM_CONTENT=true`: the request and response objects the two hashes are computed over (ADR-015) |
+| `TOOL_CALL` | tool, arguments, effective scope, warnings, duration, row count, error, cached; MCP caller (session ID, transport, client name and version, as the server saw them) |
 | `FACTS_REGISTERED` | fact IDs and values for the call |
 | `RETRIEVAL` | query, filters, chunk IDs with scores |
-| `VALIDATION` | each rule's result, violations, placeholder-to-text mapping |
+| `VALIDATION` | each rule's result (`schema`, `grounding`, `direction`, `citations`, `render`), violations, placeholder-to-text mapping |
 | `REPAIR_REQUESTED` | violations sent back to the model |
 | `RUN_COMPLETED` / `RUN_FAILED` | status, output SHA-256, totals |
 | `ACCESS_DENIED` | requested entities, effective scope |
@@ -2095,7 +2095,7 @@ Every significant action writes one row to `audit.event`. Run-scoped events shar
 ### 15.3 Retention and content
 
 - Audit events and facts: retained for 7 years by default (configurable).
-- Full LLM request and response content is stored by default in development; in production it is controlled by `VC_STORE_LLM_CONTENT`. Hashes are always stored.
+- Full LLM request and response content is stored by default in every environment and can be turned off with `VC_STORE_LLM_CONTENT=false` (ADR-015). Hashes are always stored. Encryption is at rest by the database storage.
 - Logs never contain secrets or bearer tokens; free-text user questions are logged only in audit, not in application logs.
 
 ### 15.4 Tracing, metrics and logs
@@ -2636,7 +2636,7 @@ Branch protection requires `ci.yml` to pass and one review.
 | OD-1 | Default model for development and nightly runs | **Decided (ADR-012):** Amazon Bedrock, Claude Haiku 5.5; Claude Haiku 4.5 in the interim until the account has Haiku 5.5 access | M3 |
 | OD-2 | Embedding model | 1024-dimension model from the chosen provider | M4 |
 | OD-3 | Synchronous or asynchronous questions | Synchronous with 90-second timeout | M6 |
-| OD-4 | Full LLM content in production audit | Enabled, encrypted, 7-year retention | M5 |
+| OD-4 | Full LLM content in production audit | **Decided (ADR-015):** enabled by default, encrypted at rest, 7-year retention | M5 |
 | OD-5 | Cross-encoder reranking | Off | After M7 baseline |
 | OD-6 | CDK or Terraform | CDK (Python) | M8 |
 

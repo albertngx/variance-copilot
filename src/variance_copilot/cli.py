@@ -22,6 +22,7 @@ app = typer.Typer(
     name="vc",
     help="Variance Copilot: grounded explanations of actual-vs-plan variances.",
     no_args_is_help=True,
+    pretty_exceptions_show_locals=False,
 )
 
 

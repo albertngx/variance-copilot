@@ -41,10 +41,10 @@ Catches "sales were USD 40m **above** budget" when they were below. The nearest 
 
 | Words | Must match |
 | --- | --- |
-| favourable, better, tailwind, beat, ahead of | `favorable = true` |
-| unfavourable, adverse, worse, headwind, shortfall, behind | `favorable = false` |
-| above, higher, increase, up, exceeded, more | `magnitude = UP` |
-| below, lower, decrease, down, less, short of | `magnitude = DOWN` |
+| favourable (favorable), better, tailwind, beat, ahead of | `favorable = true` |
+| unfavourable (unfavorable), adverse, worse, headwind, shortfall, behind | `favorable = false` |
+| above, higher, increase, increased, up, exceeded, more | `magnitude = UP` |
+| below, lower, decrease, decreased, down, less, short of | `magnitude = DOWN` |
 
 "R&D costs were {{F5-3|abs}} **above** budget" passes for a cost overrun: magnitude UP, favorable false. "Above" is checked against magnitude, not favourability.
 
@@ -141,3 +141,41 @@ flowchart LR
 - **A currency code glued to digits** (`USD41`) passes as a code. Spaced or scaled forms (`USD 41`, `USD41m`, `$41m`) are caught.
 - Numerals are reported once per field, in order of appearance.
 - **Follow-up questions are checked but not rendered:** the Markdown answer leaves them out, so a placeholder in a follow-up question is resolved and kind-checked but never formatted. Rendering them belongs with the API response (M6-04).
+
+### M5-04 Direction consistency (built, branch `e5-direction-audit-wiring`)
+
+| Code | What it does |
+| --- | --- |
+| `guardrails/direction.py` | `direction_violations(answer, facts)`: for every variance placeholder, the nearest lexicon words within six tokens must agree with the fact's `favorable` and `magnitude` |
+| `agent/validation.py` | `check_answer` runs grounding, direction and citations together, so the repair turn lists every problem at once. `CheckedAnswer.rules` holds each rule's pass or fail for the `VALIDATION` event |
+
+```mermaid
+flowchart LR
+  F["Text field"] --> S["Split into sentences<br/>at . ! ? ; and line breaks"]
+  S --> T["Tokens: placeholders and words"]
+  T --> P{"Placeholder of a<br/>variance fact?"}
+  P -- no --> SKIP["Skip"]
+  P -- yes --> N["Direction words at the smallest<br/>distance, at most six tokens"]
+  N --> C{"Each word agrees with<br/>favorable or magnitude?"}
+  C -- yes --> OK["Pass"]
+  C -- no --> V["Violation naming the word,<br/>the placeholder and words that fit"]
+```
+
+**How it reads a sentence**
+
+- **Tokens** are placeholders and runs of letters and digits; `R&D` and `US10's` are one token each, punctuation is not a token. Distance counts tokens between the placeholder and the nearest end of the word, so "were {{F1-1|abs}} below" is distance 1.
+- **Phrases** (`ahead of`, `short of`) are one direction word; the longest match wins, so `short of` is not read as anything shorter.
+- **Ties are all checked.** "An unfavourable {{F2-1|abs}} increase" has a word on each side at distance 1; both must agree. The SPEC says "the nearest word", and checking both is the strict reading of a tie.
+- **Sentence boundaries** stop the window, so "Sales were {{F1-1|abs}}. Costs were higher." passes: "higher" belongs to the next sentence.
+- **Only variance facts** (both `favorable` and `magnitude` set) are checked. Unknown or malformed placeholders are skipped here because grounding already reports them. A `FLAT` variance fails against any up or down word.
+
+**Messages** go back to the model in the repair turn: `headline: "above" does not fit {{F1-1|abs}}: F1-1 is a decrease; use a word such as "below" or "lower"`, and for favourability `F2-1 is unfavourable; use a word such as "unfavourable" or "adverse"`.
+
+**Rule results** in `VALIDATION.rules`: `schema`, `grounding`, `direction`, `citations`, `render`. An answer that is not valid JSON, or that was cut off at the token limit, records only `schema: false`; `render` appears only when the three content rules pass.
+
+**Decisions and known gaps**
+
+- **US spellings added.** Models write "favorable" and "unfavorable" as often as the British forms in the §13.3 lexicon; both are in the lexicon, and SPEC §13.3 now lists them.
+- **No negation handling.** "Sales were not above budget" is read as "above". The lexicon is the SPEC's; this is rare in practice and the eval first-pass rate (M7) will show whether it matters.
+- **Common words can misfire:** "up" in "made up of", "more" in "more than offset". Each costs at most one repair turn. Candidates for lexicon tuning once M7 tracks the first-pass rate.
+- **The thin-slice recordings still pass:** all three replayed answers were consistent, so no recording changed.

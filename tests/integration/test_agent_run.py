@@ -9,6 +9,7 @@ from typing import Any
 import pytest
 from sqlalchemy import Connection, text
 
+from variance_copilot import __version__
 from variance_copilot.agent.loop import Agent, DataInfo
 from variance_copilot.agent.providers.base import Completion, Message, ToolCall, ToolSpec, Usage
 from variance_copilot.agent.runs import PostgresRunStore
@@ -87,6 +88,7 @@ async def test_a_question_runs_through_mcp_and_records_the_run(
         events=audit,
         data=DataInfo("test", "2026-10-09"),
         calendar=ReportingCalendar(Period(2026, 9), "BUD26", "FC226"),
+        store_llm_content=True,
     )
 
     async with open_tool_client(session) as client:
@@ -142,6 +144,22 @@ async def test_a_question_runs_through_mcp_and_records_the_run(
         )
     )
     assert {e.actor for e in events} == {"analyst_us"}
+    payloads = dict(
+        ci_ledger.execute(
+            text(
+                "SELECT event_type, payload FROM audit.event WHERE run_id = :r "
+                "AND event_type IN ('TOOL_CALL', 'LLM_CALL') ORDER BY seq"
+            ),
+            {"r": session.run_id},
+        ).all()
+    )
+    assert payloads["TOOL_CALL"]["caller"] == {
+        "session_id": session.session_id,
+        "transport": "memory",
+        "client_name": "variance-copilot-orchestrator",
+        "client_version": __version__,
+    }
+    assert payloads["LLM_CALL"]["content"]["response"]["role"] == "assistant"
     stored = ci_ledger.execute(
         text("SELECT count(*) FROM audit.fact WHERE run_id = :r"), {"r": session.run_id}
     ).scalar_one()
