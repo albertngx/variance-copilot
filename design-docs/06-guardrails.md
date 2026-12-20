@@ -1,6 +1,6 @@
 # 06 Guardrails
 
-**Status:** Design · **Spec:** §13 · **Backlog:** M5-03..M5-09
+**Status:** Partial · **Spec:** §13 · **Backlog:** M5-03..M5-09
 
 ## Role
 
@@ -104,4 +104,40 @@ The **fallback** is a finance-engine table of the top material variances with a 
 
 ## Implementation notes
 
-_Nothing built yet._
+### M5-03 Numeric grounding (built, branch `e5-grounding-validator`)
+
+| Code | What it does |
+| --- | --- |
+| `guardrails/grounding.py` | `grounding_violations(answer, facts)`: raw numerals, placeholder resolution and kind, driver fact IDs, variance impact. `raw_numerals(text)` and `answer_texts(answer)` are public for the direction check (M5-04) |
+| `agent/validation.py` | `check_answer` parses the JSON, runs grounding, then the citation check, then renders. The placeholder checks moved from here to `grounding.py` |
+
+```mermaid
+flowchart LR
+  T["Text field"] --> P["Remove placeholders"]
+  P --> I["Remove allowlisted identifiers"]
+  I --> N{"Any digit left?"}
+  N -- yes --> V["Violation: raw number X"]
+  N -- no --> OK["Pass"]
+```
+
+**Fields checked:** headline, `scope.period_label`, `scope.comparison`, each driver's title and narrative, caveats and follow-up questions. §13.2 says every text field, so follow-up questions and the comparison label are included even though the renderer does not show them.
+
+**Allowlist as built** (each pattern must not touch a neighbouring digit, decimal point or `%`):
+
+| Pattern | Matches | Notes |
+| --- | --- | --- |
+| Codes | `US10`, `CH10-RD-ONC`, `RES-200MCG-1`, `RD-ONK-P3-01`, `BUD26`, `FC126`, `V300001`, `P05`, `Q3`, `H1`, `FY2026`, `POL-005` | Upper-case letter first, then upper-case letters and digits, hyphen-joined. Covers company codes, cost centers, WBS, materials, vendors, plan versions, periods and policy IDs |
+| Years | `2025`, `FY 2026`, `FY2025–26` | Bare years 1900 to 2099 |
+| Dates | `2026-05-01`, `1 May 2026`, `3rd of March`, `July 29, 2026` | Day 1 to 31 only, so `41 May` is a raw number |
+| Accounts | `40110000` | Exactly eight digits, not after a three-letter code and space, so `EUR 50020000` is an amount |
+| Document references | `CH10/2026/1900004211` | |
+| Standards and sections | `IFRS 15`, `IAS 38`, `IFRIC 22`, `§4.2` | |
+
+**Messages** name the field and the token and say what to do instead, because they go back to the model in the repair turn: `follow_up_questions.0: raw number 38%; use a placeholder or remove it`, `headline: {{F1-4|abs}} is not allowed for a PERCENT fact; use {{F1-4|pct}} or {{F1-4|abspct}}`, and `drivers.0: impact_fact_id F1-3 is not a variance fact; use a fact that has favorable and magnitude`. A test recording showed why the kind message lists the placeholders that fit: told only that `|abs` was wrong, the model dropped the modifier and failed again. A variance fact is one with both flags; `compare` sets them on `delta`, `delta_pct`, `fx_effect` and `delta_operational`.
+
+**Decisions and known gaps**
+
+- **Batch numbers are not allowlisted.** §13.2 does not list them, so `batch 24-0711` (from the E05 journal header) is a raw number and costs a repair turn. Candidate for allowlist tuning once M7 tracks the first-pass rate (§29).
+- **A currency code glued to digits** (`USD41`) passes as a code. Spaced or scaled forms (`USD 41`, `USD41m`, `$41m`) are caught.
+- Numerals are reported once per field, in order of appearance.
+- **Follow-up questions are checked but not rendered:** the Markdown answer leaves them out, so a placeholder in a follow-up question is resolved and kind-checked but never formatted. Rendering them belongs with the API response (M6-04).

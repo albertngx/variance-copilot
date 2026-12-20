@@ -143,7 +143,7 @@ M3-01 (provider interface), M3-03 (replay and record), M3-04 (output schemas) an
 | `agent/renderer.py` | M3-07 | `render_answer(answer, facts, run_id=, citations=)` returns `RenderedAnswer` (Markdown and placeholder mapping); `TOKEN`, `parse_placeholder`, `ALLOWED_KINDS` for the validator; `CitedChunk`, `RenderError` |
 | `finance/formatting.py` | M3-07 | `format_quantity` added (whole number and optional unit); `format_fte` uses it |
 | `agent/loop.py` | M3-06 | `Agent.ask(question, principal, tools, facts, run_id=)` returns `RunResult`; `Limits` (§12.3), `DataInfo`, `Prompts`, `ToolClient` (the MCP client methods the loop uses) |
-| `agent/validation.py` | M3-06 | `check_answer(text, facts, run_id=)` returns `CheckedAnswer` (answer, rendered Markdown, violations) |
+| `agent/validation.py` | M3-06, M5-03 | `check_answer(text, facts, run_id=)` returns `CheckedAnswer` (answer, rendered Markdown, violations); grounding is `guardrails/grounding.py` ([06](06-guardrails.md)) |
 | `agent/runs.py` | M3-06 | `PostgresRunStore` writes `app.run`; `cost_usd`, `model_price` (§15.5) |
 | `agent/events.py` | M3-06, M5-01 | `RunEvents` protocol (`emit(payload, facts)`) and `MemoryEvents` for tests; the audit writer implements it |
 | `agent/ask.py` | M3-08 | `ask_as_dev_user(question, user)`: dev-user principal, tool session, in-memory MCP client, provider, price, data version |
@@ -275,7 +275,7 @@ sequenceDiagram
 - **Events:** `RUN_STARTED` (prompt IDs, versions and SHA-256, model, configuration hash, data version), `LLM_CALL` (its `request_sha256` equals the replay cassette key), `TOOL_CALL`, `FACTS_REGISTERED`, `VALIDATION`, `REPAIR_REQUESTED`, `RUN_COMPLETED` or `RUN_FAILED`. Each is a typed payload model (`audit/events.py`); `vc ask` writes them to the hash-chained audit trail through `RunAudit`, and `FACTS_REGISTERED` stores the call's facts in `audit.fact` in the same transaction ([08](08-review-and-audit.md#appending-an-event)). `MemoryEvents` remains for unit tests.
 - **`vc ask`:** the user comes from `config/dev_users.yaml`; the `group` claim expands to every company code in `md.company_code`. Users without a finance role or company scope are refused before any model call. `VC_MCP_TRANSPORT=http` is refused until the remote endpoint exists (M2-18).
 - **First live run (2026-11-22,** Claude Haiku 4.5, `dev` profile): `SUCCEEDED` in 2 turns and 2 tool calls, about 15,500 input and 300 output tokens, USD 0.017, 14 s. The answer was weak: the model chose period 10, which is still open, and `BUD25` instead of `BUD26`. The question context should name the last closed period and the year's budget version; M3-10 added that (below).
-- **Not yet:** deterministic fallback (M5-09), the full validators (M5-03..05), the scope classifier (M5-06), `VC_STORE_LLM_CONTENT` and MCP client identity in the audit events (M5-10).
+- **Not yet:** deterministic fallback (M5-09), the direction and citation validators (M5-04, M5-05), the scope classifier (M5-06), `VC_STORE_LLM_CONTENT` and MCP client identity in the audit events (M5-10).
 
 ### Thin slice (M3-10)
 
@@ -304,6 +304,7 @@ flowchart LR
 | QA-E06-001 | E06 | The Lumen Health invoice on 61000000 at ES10-RD-MEDAFF, but as LAUNCH, not a misposting |
 
 - **Known defects in the recorded answers**, left for the validators rather than hidden by re-recording: units written next to placeholders ("EUR 18.0m EUR"), signs that contradict the direction word ("−USD 2.7m was incurred"), and claims the data does not support ("driven entirely by"). The numeric grounding and direction checks (M5-03, M5-04) and the driver metrics (M7-03, M7-04) catch these.
+- **Repair turns after M5-03:** the grounding check rejects "nearly 38%" in a QA-E01-001 follow-up question and "batch 24-0711" in the QA-E05-001 narrative. The original turns were kept and only the new repair turn was recorded live (one cassette per case): the model replaced "38%" with `{{F3-4|pct}}` and dropped the batch number. A full re-record on the same day gave shallow answers that stopped after one `compare` call, so the original runs are the better reference.
 - **Prompt iterations:** five recording rounds. Round 1 (context only) picked the right period and budget but stopped at P&L lines and put fact IDs in `citation_ids`. Round 2 added rules 6 and 7: all succeeded, still shallow. Round 3 made rule 6 stricter and added the one-month MTD default: two cases drilled down, one typed a raw amount. Round 4 added the placeholder-unit rule: answers called closed periods preliminary, and grouping by brand alone summed every P&L line of the brand. Round 5 fixed both wordings and is the committed one; each case succeeded on its first attempt.
 - **Cost:** `compare` grouped by account and cost center returned 40 to 59 rows (up to 190,000 characters) in one tool result, so a run reads 115,000 to 290,000 input tokens. On Haiku 4.5 that is USD 0.12 to 0.29 per run, under the USD 0.50 cap; Haiku 5.5 would be a tenth of that. `top_contributors` (M2-13, capped at 20 rows) is the planned answer.
 

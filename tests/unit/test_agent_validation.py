@@ -11,6 +11,7 @@ from variance_copilot.agent.providers.base import Usage
 from variance_copilot.agent.runs import cost_usd, model_price
 from variance_copilot.agent.validation import check_answer
 from variance_copilot.config import ConfigError, ModelPrice, ModelPrices
+from variance_copilot.finance.variance import Magnitude
 from variance_copilot.tools.facts import Fact, FactKind, FactLedger, Provenance
 
 
@@ -21,6 +22,8 @@ def fact(fact_id: str, kind: FactKind = FactKind.AMOUNT, value: str = "-41200000
         value=Decimal(value),
         unit="USD" if kind is FactKind.AMOUNT else "%",
         label=fact_id,
+        favorable=False,
+        magnitude=Magnitude.DOWN,
         provenance=Provenance(
             tool_call_id="tc-1", tool="compare", arguments_sha256="0" * 64, row_key="", field=""
         ),
@@ -92,7 +95,10 @@ def test_every_unknown_fact_is_reported_at_once() -> None:
 @pytest.mark.parametrize(
     ("headline", "expected"),
     [
-        ("Sales fell {{F1-1|pct}}.", "headline: {{F1-1|pct}} is not allowed for a AMOUNT fact"),
+        (
+            "Sales fell {{F1-1|pct}}.",
+            "headline: {{F1-1|pct}} is not allowed for a AMOUNT fact; use {{F1-1}} or {{F1-1|abs}}",
+        ),
         ("Sales fell {{ F1-1 }}.", "headline: malformed placeholder {{ F1-1 }}"),
         ("Sales fell {{F1-1|half}}.", "headline: unknown modifier in {{F1-1|half}}"),
     ],
